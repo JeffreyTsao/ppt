@@ -44,7 +44,13 @@ table{width:100%;border-collapse:collapse;font-size:14px}
 th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}
 th{font-weight:600;color:var(--muted);font-size:12.5px;text-transform:uppercase;letter-spacing:.03em}
 td.n{width:52px;font-variant-numeric:tabular-nums;color:var(--muted)}
-td.pic{width:110px}
+td.pic{width:256px}.thumb,.sl{border-radius:4px;box-shadow:0 0 0 1px var(--line);background:#fff}.clickable{cursor:zoom-in}
+#viewer{position:fixed;inset:0;background:rgba(15,17,20,.72);z-index:50;overflow:auto;padding:18px}
+.vbox{background:var(--panel);border-radius:12px;max-width:1540px;margin:0 auto;padding:14px 16px 18px}
+.vhead{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
+.vhead button{font:inherit;padding:7px 12px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);cursor:pointer}
+.vbody{display:flex;gap:20px;flex-wrap:wrap}.vlabel{font-weight:600;margin-bottom:6px;color:var(--muted);font-size:13px;text-transform:uppercase;letter-spacing:.04em}
+#vInfo{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px;margin-top:14px;font-size:14px}
 .btn{background:var(--accent);color:#fff;border:0;border-radius:8px;padding:10px 18px;font:inherit;font-weight:600;cursor:pointer}
 @media (prefers-color-scheme: dark){.btn{color:#10201a}}
 .btn:disabled{opacity:.5;cursor:default}
@@ -101,6 +107,12 @@ select,input[type=text]{font:inherit;padding:5px 8px;border:1px solid var(--line
 </section>
 <section id="viewSettings" class="hidden"></section>
 </main>
+<div id="viewer" class="hidden"><div class="vbox">
+ <div class="vhead"><b id="vTitle" style="font-size:16px"></b><label style="margin-left:10px"><input type="checkbox" class="markT" checked> Highlight slide numbers</label><span style="flex:1"></span><button id="vPrev">‹ Previous</button><button id="vNext">Next ›</button><button id="vClose" aria-label="Close">Close ✕</button></div>
+ <div id="vBody" class="vbody"></div>
+ <div id="vInfo"></div>
+ <p class="muted" style="font-size:12.5px;margin:12px 0 0">Preview is an approximation drawn in the browser: charts, SmartArt, effects and some shapes are simplified, and fonts you don't have installed are substituted.</p>
+</div></div>
 
 <script>
 /*CORE-START*/
@@ -115,6 +127,7 @@ const SETTINGS=[
   {key:'snManual',def:true,label:'Replace hand-made number text boxes',desc:'Small text boxes near the top or bottom edge that hold only a number (or "Page 5"), or a slide-number field in an ordinary text box, are swapped for a real slide-number placeholder.'},
   {key:'snDup',def:true,label:'Remove duplicate slide numbers',desc:'If a slide has more than one slide-number placeholder, only the first is kept.'},
   {key:'snStyle',def:true,label:'Give all slide numbers the same look',desc:'Font size, bold/italic, colour and alignment on odd-one-out slide numbers are set to match the most common style in the deck.'},
+  {key:'snFront',def:true,label:'Bring slide numbers to the front',desc:'Moves the slide-number box to the top of the stacking order so pictures, shapes or backgrounds placed later can\'t cover it.'},
   {key:'snAdd',def:false,label:'Add slide numbers to slides that have none',desc:'Adds an automatic slide number at the reference position.'},
   {key:'snSkipFirst',def:true,sub:'snAdd',label:'…except the first (title) slide',desc:''},
   {key:'snSkipHidden',def:false,sub:'snAdd',label:'…and except hidden slides',desc:''},
@@ -139,6 +152,9 @@ const SETTINGS=[
  {group:'Layout',items:[
   {key:'titlePos',def:false,label:'Reset moved titles to the layout position',desc:'Same as PowerPoint\'s "Reset" for title boxes only. Off by default because titles are often moved on purpose.'},
   {key:'offSlide',def:false,label:'Delete objects parked off the slide',desc:'Objects entirely outside the slide area. Off by default because people park notes and spare graphics there.'},
+ ]},
+ {group:'Output',items:[
+  {key:'keepName',def:false,label:'Save with the original file name',desc:'Off: the fixed file is saved as "name_tidy.pptx" so it sits beside the original. On: it keeps the original name exactly (your browser may add "(1)" if a file of that name is already in the folder).'},
  ]},
  {group:'Slide master clean-up',items:[
   {key:'rmLayouts',def:true,label:'Remove unused layouts',desc:'Layouts no slide uses. You can keep individual layouts in the list after loading a file. Each master always keeps at least one layout.'},
@@ -211,6 +227,12 @@ function setX(doc,sp,X){
 }
 function findPh(doc,types){const t=spTree(doc);if(!t)return null;for(const sp of desc(t,NS.p,'sp')){const ph=phOf(sp);if(ph&&types.includes(phType(ph)))return sp;}return null;}
 const TYPES={sldNum:['sldNum'],ftr:['ftr'],dt:['dt']};
+const TITLES=['title','ctrTitle'];
+function matchPh(doc,ph){const t=spTree(doc);if(!t||!ph)return null;const type=phType(ph),idx=ph.getAttribute('idx')||null;let byType=null;for(const sp of desc(t,NS.p,'sp')){const q=phOf(sp);if(!q)continue;if(idx&&q.getAttribute('idx')===idx)return sp;const qt=phType(q);if(!byType&&(qt===type||(TITLES.includes(qt)&&TITLES.includes(type))))byType=sp;}return byType;}
+function masterPh(doc,ph){const t=phType(ph);return findPh(doc,TITLES.includes(t)?['title']:['body','obj','subTitle'].includes(t)?['body']:[t]);}
+function posOf(S,sp){const o=ownX(sp);if(o)return o;const ph=phOf(sp);if(!ph||!S.layout)return null;const l=matchPh(S.layout.doc,ph);if(l&&ownX(l))return ownX(l);const m=masterPh(S.layout.master.doc,ph);return m?ownX(m):null;}
+function overlap(a,b){return a.x<b.x+b.cx&&b.x<a.x+a.cx&&a.y<b.y+b.cy&&b.y<a.y+a.cy;}
+const topShapes=tree=>kids(tree).filter(n=>TOPSHAPES.includes(n.localName));
 const slnFields=sp=>desc(sp,NS.a,'fld').filter(f=>f.getAttribute('type')==='slidenum');
 function firstRPr(sp){const tb=kid(sp,NS.p,'txBody');for(const p of kids(tb,NS.a,'p'))for(const c of kids(p))if(c.localName==='r'||c.localName==='fld'){return kid(c,NS.a,'rPr');}return null;}
 function styleSig(sp){
@@ -322,6 +344,7 @@ function scanSlide(S,W,H,maxNum){
  S.langs=new Set();S.rprs=[];for(const tag of['rPr','endParaRPr'])for(const r of desc(tree,NS.a,tag)){S.rprs.push(r);const l=r.getAttribute('lang');if(l)S.langs.add(l);}
  S.titleMoved=[];for(const sp of S.titles){const own=ownX(sp);if(!own)continue;let LX=null;if(S.layout){const lt=findPh(S.layout.doc,['title','ctrTitle']);const mt=findPh(S.layout.master.doc,['title']);LX=(lt&&ownX(lt))||(mt&&ownX(mt));}if(LX&&!sameX(own,LX))S.titleMoved.push({sp,X:own,ref:LX});}
  S.eff={};for(const t of['sldNum','ftr','dt'])S.eff[t]=S.ph[t].map(sp=>ownX(sp)||inheritedX(S,t));
+ S.covered=0;S.snLast=true;const sn0=S.ph.sldNum[0];if(sn0){const tops=topShapes(tree);const later=tops.slice(tops.indexOf(sn0)+1);S.snLast=!later.length;const X=S.eff.sldNum[0];if(X)for(const sh of later){if(S.ph.sldNum.includes(sh))continue;const Y=sh.localName==='sp'?posOf(S,sh):ownX(sh);if(Y&&overlap(X,Y))S.covered++;}}
  S.ftrText=S.ph.ftr.length?textOf(kid(S.ph.ftr[0],NS.p,'txBody')).trim():null;
 }
 function mode(arr,key){const c=new Map();for(const v of arr){const k=key(v);const e=c.get(k);if(e)e.n++;else c.set(k,{v,n:1});}let best=null;for(const e of c.values())if(!best||e.n>best.n)best=e;return best?best.v:null;}
@@ -358,6 +381,7 @@ function findings(m,opts,refs){
    const sp=sn[0];
    if(!slnFields(sp).length){const t=textOf(kid(sp,NS.p,'txBody')).trim();const d=(t.match(/\d+/)||[])[0];add(S,'sn_static',t?`Typed number "${t}"`+(d&&+d!==S.num?` — wrong, should be ${S.num}`:''):'Slide-number box is empty','snField');}
    const X=S.eff.sldNum[0];if(refs.sldNum&&X&&!sameX(X,refs.sldNum))add(S,'sn_pos','Slide number out of place','snPos');
+   if(S.covered)add(S,'sn_front',`Slide number behind ${S.covered} object${S.covered>1?'s':''}`,'snFront');
    if(styleKey!==null&&sigKey(styleSig(sp))!==styleKey)add(S,'sn_style',`Slide number styled differently (${sigText(styleSig(sp))})`,'snStyle');
   }
   S.ph.ftr.forEach((sp,k)=>{const X=S.eff.ftr[k];if(refs.ftr&&X&&!sameX(X,refs.ftr))add(S,'ftr_pos','Footer out of place','ftrPos');});
@@ -401,6 +425,7 @@ async function fixDeck(data,opts,keep){
  const refs=computeRefs(m,opts.refSource);
  const styleKey=refs.style?sigKey(refs.style):null;
  // 2. slides
+ let frontQuiet=0;
  for(const S of m.slides){
   const d=S.doc,tree=spTree(d),sc=`Slide ${S.index}`;let ch=false;
   const touch=()=>{ch=true;};
@@ -425,6 +450,7 @@ async function fixDeck(data,opts,keep){
    if(opts.snField&&!slnFields(sp).length){const t=textOf(kid(sp,NS.p,'txBody')).trim();toField(d,sp,S.num);const dd=(t.match(/\d+/)||[])[0];L_(sc,t?`Typed number "${t}" made automatic`+(dd&&+dd!==S.num?` (was wrong; now shows ${S.num})`:''):'Empty slide-number box now shows the slide number');touch();}
    if(opts.snPos&&refs.sldNum){const X=ownX(sp)||inheritedX(S,'sldNum');if(!X||!sameX(X,refs.sldNum)){setX(d,sp,refs.sldNum);L_(sc,`Moved slide number ${X?'from '+fmtX(X)+' ':''}to ${fmtX(refs.sldNum)}`);touch();}}
    if(opts.snStyle&&styleKey!==null&&sigKey(styleSig(sp))!==styleKey){const before=sigText(styleSig(sp));applySig(d,sp,refs.style);L_(sc,`Slide-number style changed from ${before} to ${sigText(refs.style)}`);touch();}
+   if(opts.snFront){const tops=topShapes(tree);if(tops[tops.length-1]!==sp){insertShape(tree,sp);if(S.covered)L_(sc,`Brought slide number to the front (it was behind ${S.covered} object${S.covered>1?'s':''})`);else frontQuiet++;touch();}}
    for(const f of slnFields(sp)){let t=kid(f,NS.a,'t');if(!t){t=d.createElementNS(NS.a,'a:t');f.appendChild(t);}if(t.textContent!==String(S.num)){t.textContent=String(S.num);touch();}}
   }
   // footers / dates
@@ -441,6 +467,7 @@ async function fixDeck(data,opts,keep){
   if(opts.lang){let n=0;for(const tag of['rPr','endParaRPr'])for(const r of desc(tree,NS.a,tag)){const l=r.getAttribute('lang');if(l!==opts.langValue){r.setAttribute('lang',opts.langValue);if(l)n++;}}if(n){L_(sc,`Set proofing language to ${opts.langValue} on ${n} text run${n>1?'s':''}`);touch();}}
   if(ch)pkg.touch(S.path);
  }
+ if(frontQuiet)L_('All slides',`Moved the slide number to the top layer on ${frontQuiet} more slide${frontQuiet>1?'s':''} (nothing was covering it yet)`);
  // 3. layouts & masters alignment
  if(opts.alignLayouts){
   const parts=[];for(const M of m.masters){parts.push({doc:M.doc,path:M.path,label:`Master "${M.name}"`});for(const L of M.layouts)parts.push({doc:L.doc,path:L.path,label:`Layout "${L.name}"`});}
@@ -547,21 +574,216 @@ async function loadFile(f){
  $('result').classList.add('hidden');$('analysis').classList.remove('hidden');$('analysis').innerHTML='<div class="panel">Reading '+esc(f.name)+'…</div>';
  try{
   const data=await f.arrayBuffer();const pkg=await openPkg(data);const model=analyze(pkg);
-  current={name:f.name,size:f.size,data,model,keep:{}};drop.classList.add('hidden');renderAnalysis();
+  current={name:f.name,size:f.size,data,model,keep:{},onlyIssues:false,render:new Render(pkg,model)};drop.classList.add('hidden');renderAnalysis();
  }catch(e){console.error(e);$('analysis').innerHTML=`<div class="panel banner warn"><b>Couldn't read that file.</b> ${esc(e.message||e)}</div>`;}
 }
-const KEYLABEL={sn_dup:'Duplicate numbers',sn_manual:'Hand-made numbers',sn_review:'Needs a look',sn_missing:'No slide number',sn_static:'Typed numbers',sn_pos:'Numbers out of place',sn_style:'Number style differs',ftr_pos:'Footers out of place',dt_pos:'Dates out of place',ftr_text:'Footer text differs',empty_ph:'Empty placeholders',empty_box:'Empty text boxes',dbl:'Double spaces',trail:'Trailing empty lines',font:'Hard-coded fonts',lang:'Other proofing language',title:'Moved titles',off:'Objects off slide',master:'Unused masters',layout:'Unused layouts',merge:'Several masters in use'};
+const KEYLABEL={sn_front:'Numbers behind objects',sn_dup:'Duplicate numbers',sn_manual:'Hand-made numbers',sn_review:'Needs a look',sn_missing:'No slide number',sn_static:'Typed numbers',sn_pos:'Numbers out of place',sn_style:'Number style differs',ftr_pos:'Footers out of place',dt_pos:'Dates out of place',ftr_text:'Footer text differs',empty_ph:'Empty placeholders',empty_box:'Empty text boxes',dbl:'Double spaces',trail:'Trailing empty lines',font:'Hard-coded fonts',lang:'Other proofing language',title:'Moved titles',off:'Objects off slide',master:'Unused masters',layout:'Unused layouts',merge:'Several masters in use'};
 
-function slideSvg(m,S,refs){
- const w=96,h=Math.round(96*m.H/m.W),k=w/m.W;const r=(X,cls)=>X?`<rect x="${X.x*k}" y="${X.y*k}" width="${Math.max(2,X.cx*k)}" height="${Math.max(2,X.cy*k)}" ${cls}/>`:'';
- let s=`<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" style="display:block"><rect x=".5" y=".5" width="${w-1}" height="${h-1}" fill="var(--bg)" stroke="var(--line)"/>`;
- if(refs.sldNum)s+=r(refs.sldNum,'fill="none" stroke="var(--ok)" stroke-dasharray="2 1.5"');
- for(const X of S.eff.sldNum){const ok=X&&sameX(X,refs.sldNum);s+=r(X,`fill="${ok?'var(--ok)':'var(--warn)'}" opacity=".85"`);}
- for(const mm of S.manual){const X=ownX(mm.sp);s+=r(X,'fill="var(--warn)" opacity=".5"');}
- return s+'</svg>';
+/* ---------- slide renderer (approximate, HTML-based) ---------- */
+const PXE=12700; // EMU per point; we draw 1pt = 1px and scale the whole slide
+const PRST={black:'000000',white:'FFFFFF',red:'FF0000',green:'008000',blue:'0000FF',yellow:'FFFF00',gray:'808080',grey:'808080',darkGray:'A9A9A9',lightGray:'D3D3D3',orange:'FFA500'};
+function rgb2hsl(r,g,b){r/=255;g/=255;b/=255;const mx=Math.max(r,g,b),mn=Math.min(r,g,b);let h=0,s=0;const l=(mx+mn)/2;if(mx!==mn){const d=mx-mn;s=l>.5?d/(2-mx-mn):d/(mx+mn);h=mx===r?(g-b)/d+(g<b?6:0):mx===g?(b-r)/d+2:(r-g)/d+4;h/=6;}return[h,s,l];}
+function hsl2rgb(h,s,l){if(!s){const v=Math.round(l*255);return[v,v,v];}const q=l<.5?l*(1+s):l+s-l*s,p=2*l-q;const f=t=>{if(t<0)t+=1;if(t>1)t-=1;return t<1/6?p+(q-p)*6*t:t<1/2?q:t<2/3?p+(q-p)*(2/3-t)*6:p;};return[f(h+1/3),f(h),f(h-1/3)].map(v=>Math.round(v*255));}
+class Render{
+ constructor(pkg,m){this.pkg=pkg;this.m=m;this.urls={};this.T={};this.defText=kid(m.pres.documentElement,NS.p,'defaultTextStyle');}
+ theme(M){
+  if(!M)return{colors:{dk1:'000000',lt1:'FFFFFF'},map:{},major:'Calibri',minor:'Calibri'};
+  if(this.T[M.path])return this.T[M.path];
+  const T={colors:{},map:{},major:'Calibri Light',minor:'Calibri'};
+  const rel=this.pkg.rels(M.path).find(r=>/\/theme$/.test(r.type));const td=rel&&this.pkg.doc(rel.target);
+  if(td){
+   const cs=desc(td.documentElement,NS.a,'clrScheme')[0];
+   for(const c of kids(cs)){const v=kids(c)[0];if(v)T.colors[c.localName]=v.localName==='srgbClr'?v.getAttribute('val'):(v.getAttribute('lastClr')||(v.getAttribute('val')==='window'?'FFFFFF':'000000'));}
+   const fs=desc(td.documentElement,NS.a,'fontScheme')[0];const mj=walk(fs,['a','majorFont'],['a','latin']),mn=walk(fs,['a','minorFont'],['a','latin']);
+   if(mj)T.major=mj.getAttribute('typeface');if(mn)T.minor=mn.getAttribute('typeface');
+  }
+  const cm=kid(M.doc.documentElement,NS.p,'clrMap');if(cm)for(const a of list(cm.attributes))T.map[a.name]=a.value;
+  return this.T[M.path]=T;
+ }
+ color(el,T){
+  if(!el)return null;const ln=el.localName;let hex=null;
+  if(ln==='srgbClr')hex=el.getAttribute('val');
+  else if(ln==='sysClr')hex=el.getAttribute('lastClr')||'000000';
+  else if(ln==='schemeClr'){let v=el.getAttribute('val');v=T.map[v]||v;hex=T.colors[v]||null;}
+  else if(ln==='prstClr')hex=PRST[el.getAttribute('val')]||'000000';
+  else if(ln==='scrgbClr')hex='808080';
+  if(!hex||hex.length<6)return null;
+  let c=[0,2,4].map(i=>parseInt(hex.slice(i,i+2),16)),a=1;
+  for(const mod of kids(el)){const v=+mod.getAttribute('val')/100000;
+   if(mod.localName==='lumMod'||mod.localName==='lumOff'){const h=rgb2hsl(...c);h[2]=mod.localName==='lumMod'?h[2]*v:Math.min(1,h[2]+v);c=hsl2rgb(...h);}
+   else if(mod.localName==='tint')c=c.map(x=>Math.round(x*v+255*(1-v)));
+   else if(mod.localName==='shade')c=c.map(x=>Math.round(x*v));
+   else if(mod.localName==='alpha')a=v;}
+  return`rgba(${c[0]},${c[1]},${c[2]},${a})`;
+ }
+ fill(c,T){
+  if(!c)return null;if(kid(c,NS.a,'noFill'))return'none';
+  const sf=kid(c,NS.a,'solidFill');if(sf)return this.color(kids(sf)[0],T);
+  const gf=kid(c,NS.a,'gradFill');if(gf){const cs=desc(gf,NS.a,'gs').map(g=>this.color(kids(g)[0],T)).filter(Boolean);const lin=kid(gf,NS.a,'lin');const ang=lin?(+lin.getAttribute('ang')/60000+90):180;return cs.length>1?`linear-gradient(${ang}deg,${cs.join(',')})`:(cs[0]||null);}
+  const bf=kid(c,NS.a,'blipFill');if(bf)return{blip:bf};
+  const pf=kid(c,NS.a,'pattFill');if(pf){const fg=kid(pf,NS.a,'fgClr');return fg?this.color(kids(fg)[0],T):null;}
+  return null;
+ }
+ url(part,rid){
+  const rel=this.pkg.rels(part).find(r=>r.id===rid);if(!rel||rel.external)return Promise.resolve(null);
+  const p=rel.target;if(p in this.urls)return this.urls[p];
+  const mime={png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',gif:'image/gif',bmp:'image/bmp',svg:'image/svg+xml',webp:'image/webp'}[p.split('.').pop().toLowerCase()];
+  const f=this.pkg.zip.file(p);
+  return this.urls[p]=(!mime||!f)?Promise.resolve(null):f.async('uint8array').then(u=>URL.createObjectURL(new Blob([u],{type:mime})));
+ }
+ blipTo(el,part,bf){const b=kid(bf,NS.a,'blip');const rid=b&&b.getAttributeNS(NS.r,'embed');if(!rid)return;this.url(part,rid).then(u=>{if(u){el.style.background=`url("${u}") center/100% 100% no-repeat`;}});}
+ applyFill(el,f,part){if(!f||f==='none')return;if(typeof f==='string')el.style.background=f;else this.blipTo(el,part,f.blip);}
+ drawBg(box,chain,T){
+  for(const{doc,part}of chain){const bg=walk(doc.documentElement,['p','cSld'],['p','bg']);if(!bg)continue;
+   const pr=kid(bg,NS.p,'bgPr');if(pr){box.style.background='#fff';this.applyFill(box,this.fill(pr,T),part);return;}
+   const ref=kid(bg,NS.p,'bgRef');if(ref){box.style.background=this.color(kids(ref)[0],T)||'#fff';return;}}
+  box.style.background='#fff';
+ }
+ slide(S,width,opt={}){
+  const m=this.m,W=m.W/PXE,H=m.H/PXE,k=width/W;
+  const outer=document.createElement('div');outer.className='sl';outer.style.cssText=`width:${width}px;height:${Math.round(H*k)}px;position:relative;overflow:hidden;`;
+  const inner=document.createElement('div');inner.style.cssText=`position:absolute;left:0;top:0;width:${W}px;height:${H}px;transform:scale(${k});transform-origin:0 0;overflow:hidden;color:#000;line-height:1.2;text-align:left;font-weight:400;letter-spacing:0;`;
+  outer.appendChild(inner);
+  const L=S.layout,M=L&&L.master,T=this.theme(M);
+  inner.style.fontFamily=`"${T.minor}",Calibri,Carlito,Arial,sans-serif`;
+  const chain=[{doc:S.doc,part:S.path}];if(L)chain.push({doc:L.doc,part:L.path});if(M)chain.push({doc:M.doc,part:M.path});
+  this.drawBg(inner,chain,T);
+  const show=S.doc.documentElement.getAttribute('showMasterSp')!=='0';
+  const ctx={S,T,L,M};
+  if(M&&show&&L.doc.documentElement.getAttribute('showMasterSp')!=='0')this.tree(inner,spTree(M.doc),{...ctx,part:M.path,layer:'m'});
+  if(L&&show)this.tree(inner,spTree(L.doc),{...ctx,part:L.path,layer:'l'});
+  this.tree(inner,spTree(S.doc),{...ctx,part:S.path,layer:'s'});
+  if(opt.mark&&opt.refs){
+   const box=(X,css)=>{if(!X)return;const d=document.createElement('div');d.style.cssText=`position:absolute;left:${X.x/PXE}px;top:${X.y/PXE}px;width:${X.cx/PXE}px;height:${X.cy/PXE}px;box-sizing:border-box;pointer-events:none;${css}`;inner.appendChild(d);};
+   const lw=Math.max(2,2/k);
+   if(opt.refs.sldNum)box(opt.refs.sldNum,`border:${lw}px dashed #2f7a4f;`);
+   for(const sp of S.ph.sldNum){const X=posOf(S,sp);box(X,`border:${lw*1.5}px solid ${sameX(X,opt.refs.sldNum)?'#2f7a4f':'#d0611f'};background:${sameX(X,opt.refs.sldNum)?'rgba(47,122,79,.12)':'rgba(208,97,31,.15)'}`);}
+   for(const mm of S.manual)box(ownX(mm.sp),`border:${lw*1.5}px solid #d0611f;background:rgba(208,97,31,.15)`);
+  }
+  return outer;
+ }
+ tree(parent,tree,ctx,tf){if(tree)for(const sh of kids(tree))this.shape(parent,sh,ctx,tf);}
+ phPos(ctx,ph){if(ctx.layer!=='s'||!ctx.L)return null;const l=matchPh(ctx.L.doc,ph);if(l&&ownX(l))return ownX(l);const mp=ctx.M?masterPh(ctx.M.doc,ph):null;return mp?ownX(mp):null;}
+ shape(parent,sh,ctx,tf){
+  const ln=sh.localName;if(!TOPSHAPES.includes(ln))return;
+  const ph=ln==='sp'?phOf(sh):null;if(ph&&ctx.layer!=='s')return;
+  const nv=kids(sh).find(c=>/^nv/.test(c.localName));const cnv=nv&&kid(nv,NS.p,'cNvPr');if(cnv&&cnv.getAttribute('hidden')==='1')return;
+  const xf=xfrmEl(sh);let X=readX(xf);if(!X&&ph)X=this.phPos(ctx,ph);if(!X)return;if(tf)X=tf(X);
+  if(ln==='grpSp'){const co=kid(xf,NS.a,'chOff'),ce=kid(xf,NS.a,'chExt');const c={x:co?+co.getAttribute('x'):0,y:co?+co.getAttribute('y'):0,cx:ce?+ce.getAttribute('cx'):X.cx,cy:ce?+ce.getAttribute('cy'):X.cy};const sx=c.cx?X.cx/c.cx:1,sy=c.cy?X.cy/c.cy:1;
+   const tf2=Y=>({x:X.x+(Y.x-c.x)*sx,y:X.y+(Y.y-c.y)*sy,cx:Y.cx*sx,cy:Y.cy*sy});for(const ch of kids(sh))this.shape(parent,ch,ctx,tf2);return;}
+  const el=document.createElement('div');el.style.cssText=`position:absolute;left:${X.x/PXE}px;top:${X.y/PXE}px;width:${X.cx/PXE}px;height:${X.cy/PXE}px;box-sizing:border-box;`;
+  if(xf){const rot=+(xf.getAttribute('rot')||0)/60000,fh=xf.getAttribute('flipH')==='1',fv=xf.getAttribute('flipV')==='1';if(rot||fh||fv)el.style.transform=`rotate(${rot}deg)${fh?' scaleX(-1)':''}${fv?' scaleY(-1)':''}`;}
+  if(ln==='sp'||ln==='cxnSp')this.sp(el,sh,ph,ctx,X);else if(ln==='pic')this.pic(el,sh,ctx);else if(ln==='graphicFrame')this.frame(el,sh,ctx);
+  parent.appendChild(el);
+ }
+ sp(el,sh,ph,ctx,X){
+  const T=ctx.T,spPr=kid(sh,NS.p,'spPr'),style=kid(sh,NS.p,'style');
+  const g=spPr&&kid(spPr,NS.a,'prstGeom');const prst=g?g.getAttribute('prst'):(spPr&&kid(spPr,NS.a,'custGeom')?'cust':'rect');
+  let f=this.fill(spPr,T);if(f==null&&style){const fr=kid(style,NS.a,'fillRef');if(fr&&+fr.getAttribute('idx')>0)f=this.color(kids(fr)[0],T);}
+  const lnEl=spPr&&kid(spPr,NS.a,'ln');let lc=null;const lw=lnEl&&lnEl.getAttribute('w')?+lnEl.getAttribute('w')/PXE:1;
+  if(lnEl){if(kid(lnEl,NS.a,'noFill'))lc='none';else{const sf=kid(lnEl,NS.a,'solidFill');if(sf)lc=this.color(kids(sf)[0],T);}}
+  if(lc==null&&style){const lr=kid(style,NS.a,'lnRef');if(lr&&+lr.getAttribute('idx')>0)lc=this.color(kids(lr)[0],T);}
+  if(sh.localName==='cxnSp'||/^(line|straightConnector1|bentConnector\d|curvedConnector\d)$/.test(prst)){
+   if(lc&&lc!=='none'){const w=X.cx/PXE,h=X.cy/PXE;el.innerHTML=`<svg width="${Math.max(w,1)}" height="${Math.max(h,1)}" style="overflow:visible;position:absolute;left:0;top:0"><line x1="0" y1="0" x2="${w}" y2="${h}" stroke="${lc}" stroke-width="${Math.max(.75,lw)}"/></svg>`;}
+   return;}
+  if(f&&f!=='none')this.applyFill(el,f,ctx.part);
+  if(lc&&lc!=='none')el.style.border=`${Math.max(.75,lw)}px solid ${lc}`;
+  const clip={triangle:'polygon(50% 0,100% 100%,0 100%)',diamond:'polygon(50% 0,100% 50%,50% 100%,0 50%)',rtTriangle:'polygon(0 0,100% 100%,0 100%)',pentagon:'polygon(50% 0,100% 38%,82% 100%,18% 100%,0 38%)',hexagon:'polygon(25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%)',homePlate:'polygon(0 0,85% 0,100% 50%,85% 100%,0 100%)',chevron:'polygon(0 0,85% 0,100% 50%,85% 100%,0 100%,15% 50%)',rightArrow:'polygon(0 25%,70% 25%,70% 0,100% 50%,70% 100%,70% 75%,0 75%)',leftArrow:'polygon(100% 25%,30% 25%,30% 0,0 50%,30% 100%,30% 75%,100% 75%)'}[prst];
+  if(prst==='ellipse')el.style.borderRadius='50%';else if(/roundRect/.test(prst))el.style.borderRadius=Math.min(X.cx,X.cy)/PXE*.16+'px';else if(clip&&f&&f!=='none'){el.style.clipPath=clip;el.style.border='0';}
+  const tb=kid(sh,NS.p,'txBody');if(tb)this.text(el,tb,ph,ctx,style);
+ }
+ text(el,tb,ph,ctx,style){
+  const T=ctx.T;let lph=null,mph=null;
+  if(ph&&ctx.L){lph=matchPh(ctx.L.doc,ph);mph=ctx.M?masterPh(ctx.M.doc,ph):null;}
+  const bp=[kid(tb,NS.a,'bodyPr'),lph&&walk(lph,['p','txBody'],['a','bodyPr']),mph&&walk(mph,['p','txBody'],['a','bodyPr'])].filter(Boolean);
+  const bpa=(k,d)=>{for(const b of bp){const v=b.getAttribute(k);if(v!=null&&v!=='')return v;}return d;};
+  const anchor=bpa('anchor','t'),wrap=bpa('wrap','square');
+  const ins=['lIns','tIns','rIns','bIns'].map((k,i)=>+bpa(k,i%2?45720:91440)/PXE);
+  let scale=1;const na=bp[0]&&kid(bp[0],NS.a,'normAutofit');if(na&&na.getAttribute('fontScale'))scale=+na.getAttribute('fontScale')/100000;
+  const lst=[kid(tb,NS.a,'lstStyle'),lph&&walk(lph,['p','txBody'],['a','lstStyle']),mph&&walk(mph,['p','txBody'],['a','lstStyle'])].filter(Boolean);
+  let ms=null;const tx=ctx.M&&kid(ctx.M.doc.documentElement,NS.p,'txStyles');
+  if(tx&&ph){const t=phType(ph);ms=kid(tx,NS.p,TITLES.includes(t)?'titleStyle':['body','obj','subTitle'].includes(t)?'bodyStyle':'otherStyle');}
+  const fr=style&&kid(style,NS.a,'fontRef');const fontRefColor=fr?this.color(kids(fr)[0],T):null;
+  const tv=T.colors[T.map.tx1||'dk1'];const tx1=tv?'#'+tv:'#000';
+  const box=document.createElement('div');
+  box.style.cssText=`position:absolute;inset:0;padding:${ins[1]}px ${ins[2]}px ${ins[3]}px ${ins[0]}px;display:flex;flex-direction:column;justify-content:${{t:'flex-start',ctr:'center',b:'flex-end'}[anchor]||'flex-start'};${wrap==='none'?'white-space:pre;':'white-space:pre-wrap;overflow-wrap:break-word;'}`;
+  let num=0;
+  for(const p of kids(tb,NS.a,'p')){
+   const pPr=kid(p,NS.a,'pPr');const lvl=pPr?(+pPr.getAttribute('lvl')||0):0;const lv=`lvl${lvl+1}pPr`;
+   const levels=[...lst.map(l=>kid(l,NS.a,lv)),ms&&kid(ms,NS.a,lv),this.defText&&kid(this.defText,NS.a,lv)].filter(Boolean);
+   const srcs=[pPr,...levels].filter(Boolean);
+   const pa=(k,d)=>{for(const s of srcs){const v=s.getAttribute(k);if(v!=null&&v!=='')return v;}return d;};
+   const pc=n=>{for(const s of srcs){const v=kid(s,NS.a,n);if(v)return v;}return null;};
+   const defs=srcs.map(s=>kid(s,NS.a,'defRPr')).filter(Boolean);
+   const ra=(r,k,d)=>{if(r&&r.getAttribute(k))return r.getAttribute(k);for(const x of defs){const v=x.getAttribute(k);if(v)return v;}return d;};
+   const rc=r=>{for(const s of[r,...defs]){if(!s)continue;const sf=kid(s,NS.a,'solidFill');if(sf)return this.color(kids(sf)[0],T);}return fontRefColor||tx1;};
+   const rf=r=>{for(const s of[r,...defs]){if(!s)continue;const l=kid(s,NS.a,'latin');if(l){const t=l.getAttribute('typeface');return t==='+mj-lt'?T.major:t==='+mn-lt'?T.minor:t;}}return T.minor;};
+   let bu=null;for(const s of srcs){if(kid(s,NS.a,'buNone'))break;const c=kid(s,NS.a,'buChar');if(c){bu=c.getAttribute('char');break;}if(kid(s,NS.a,'buAutoNum')){bu=(++num)+'.';break;}}
+   const ls=pc('lnSpc'),lsP=ls&&walk(ls,['a','spcPct']);const lh=lsP?1.2*(+lsP.getAttribute('val')/100000):1.2;
+   const sb=pc('spcBef'),sbP=sb&&walk(sb,['a','spcPts']);const bef=sbP?+sbP.getAttribute('val')/100*scale:0;
+   const algn=pa('algn','l'),marL=+pa('marL',0)/PXE,ind=+pa('indent',0)/PXE;
+   const pd=document.createElement('div');
+   pd.style.cssText=`text-align:${{l:'left',ctr:'center',r:'right',just:'justify',dist:'justify'}[algn]||'left'};padding-left:${marL}px;text-indent:${ind}px;line-height:${lh};margin-top:${bef}px;`;
+   const mk=(r,text)=>{const sp=document.createElement('span');const sz=+ra(r,'sz',1800)/100*scale;sp.style.cssText=`font-size:${sz}px;color:${rc(r)};font-family:"${rf(r)}",Calibri,Carlito,Arial,sans-serif;${ra(r,'b','0')==='1'?'font-weight:700;':''}${ra(r,'i','0')==='1'?'font-style:italic;':''}${(r&&r.getAttribute('u')&&r.getAttribute('u')!=='none')?'text-decoration:underline;':''}`;sp.textContent=text;return sp;};
+   const parts=kids(p).filter(c=>['r','fld','br'].includes(c.localName));
+   const first=parts.find(c=>c.localName!=='br');
+   if(bu&&first)pd.appendChild(mk(kid(first,NS.a,'rPr'),bu+'\u2002'));
+   for(const c of parts){if(c.localName==='br'){pd.appendChild(document.createElement('br'));continue;}const t=kid(c,NS.a,'t');const isNum=c.localName==='fld'&&c.getAttribute('type')==='slidenum'&&ctx.S;pd.appendChild(mk(kid(c,NS.a,'rPr'),isNum?String(ctx.S.num):(t?t.textContent:'')));}
+   if(!first)pd.appendChild(mk(kid(p,NS.a,'endParaRPr'),'\u00a0'));
+   box.appendChild(pd);
+  }
+  el.appendChild(box);
+ }
+ pic(el,sh,ctx){el.style.background='repeating-linear-gradient(45deg,#e4e4e4 0 6px,#f0f0f0 6px 12px)';const bf=kid(sh,NS.p,'blipFill');if(bf)this.blipTo(el,ctx.part,bf);}
+ frame(el,sh,ctx){
+  const gd=walk(sh,['a','graphic'],['a','graphicData']);const uri=gd?(gd.getAttribute('uri')||''):'';const tbl=gd&&kid(gd,NS.a,'tbl');
+  if(tbl){
+   const t=document.createElement('table');t.style.cssText='border-collapse:collapse;width:100%;table-layout:fixed;';
+   const cg=document.createElement('colgroup');for(const gc of kids(kid(tbl,NS.a,'tblGrid'),NS.a,'gridCol')){const c=document.createElement('col');c.style.width=(+gc.getAttribute('w')/PXE)+'px';cg.appendChild(c);}t.appendChild(cg);
+   for(const tr of kids(tbl,NS.a,'tr')){const row=t.insertRow();row.style.height=(+tr.getAttribute('h')/PXE)+'px';
+    for(const tc of kids(tr,NS.a,'tc')){if(tc.getAttribute('hMerge')==='1'||tc.getAttribute('vMerge')==='1')continue;const td=row.insertCell();
+     if(tc.getAttribute('gridSpan'))td.colSpan=+tc.getAttribute('gridSpan');if(tc.getAttribute('rowSpan'))td.rowSpan=+tc.getAttribute('rowSpan');
+     td.style.cssText='border:1px solid #9aa;padding:4px 7px;vertical-align:top;font-size:14px;color:#000;';
+     const f=this.fill(kid(tc,NS.a,'tcPr'),ctx.T);if(typeof f==='string'&&f!=='none')td.style.background=f;
+     const txb=kid(tc,NS.a,'txBody');if(txb)for(const p of kids(txb,NS.a,'p')){const d=document.createElement('div');const r=desc(p,NS.a,'rPr')[0];if(r&&r.getAttribute('sz'))d.style.fontSize=(+r.getAttribute('sz')/100)+'px';if(r&&r.getAttribute('b')==='1')d.style.fontWeight='700';const sf=r&&kid(r,NS.a,'solidFill');if(sf)d.style.color=this.color(kids(sf)[0],ctx.T)||'';d.textContent=textOf(p)||'\u00a0';td.appendChild(d);}
+    }}
+   el.appendChild(t);return;
+  }
+  const label=/chart/.test(uri)?'Chart':/diagram/.test(uri)?'SmartArt':/ole/i.test(uri)?'Embedded object':'Object';
+  el.style.background='repeating-linear-gradient(45deg,#e9ecf5 0 8px,#f4f6fb 8px 16px)';el.style.border='1.5px dashed #8a93ad';el.style.display='flex';el.style.alignItems='center';el.style.justifyContent='center';el.style.color='#56607a';el.style.font='600 22px system-ui,sans-serif';el.textContent=label+' (not drawn in preview)';
+ }
 }
+/* lazy thumbnails */
+const thumbIO=('IntersectionObserver' in window)?new IntersectionObserver(es=>{for(const e of es)if(e.isIntersecting){thumbIO.unobserve(e.target);e.target._draw&&e.target._draw();}},{rootMargin:'300px'}):null;
+function thumb(rd,S,width,opt){
+ const ph=document.createElement('div');ph.className='thumb';ph.style.width=width+'px';ph.style.height=Math.round(width*rd.m.H/rd.m.W)+'px';
+ ph._draw=()=>{try{ph.replaceChildren(rd.slide(S,width,opt));}catch(e){console.error(e);ph.textContent='Preview unavailable';}};
+ if(thumbIO)thumbIO.observe(ph);else ph._draw();return ph;
+}
+function mountThumbs(root){root.querySelectorAll('[data-thumb]').forEach(h=>{const[which,idx,w]=h.dataset.thumb.split(':');const src=which==='a'?current.after:current;if(!src)return;const S=src.model.slides[+idx-1];if(!S)return;h.replaceChildren(thumb(src.render,S,+w,{mark:viewer.mark,refs:current.refs}));h.onclick=()=>openViewer(+idx);});}
+
+/* ---------- viewer ---------- */
+const viewer={idx:1,mark:true};
+function openViewer(i){viewer.idx=i;$('viewer').classList.remove('hidden');document.body.style.overflow='hidden';drawViewer();}
+function closeViewer(){$('viewer').classList.add('hidden');document.body.style.overflow='';}
+function drawViewer(){
+ const m=current.model,n=m.slides.length,i=viewer.idx=Math.min(Math.max(1,viewer.idx),n);
+ const S=m.slides[i-1],A=current.after&&current.after.model.slides[i-1];
+ $('vTitle').textContent=`Slide ${i} of ${n}`+(S.layout?` · ${S.layout.name}`:'')+(S.hidden?' · hidden':'');
+ const body=$('vBody');body.replaceChildren();
+ const avail=Math.max(280,body.clientWidth||Math.min(window.innerWidth-80,1500));const two=!!A&&avail>=760;const w=Math.floor(two?(avail-20)/2:avail);
+ const col=(label,rd,s)=>{const c=document.createElement('div');c.className='vcol';const h=document.createElement('div');h.className='vlabel';h.textContent=label;c.appendChild(h);c.appendChild(rd.slide(s,w,{mark:viewer.mark,refs:current.refs}));body.appendChild(c);};
+ col(A?'Before':'Current',current.render,S);if(A)col('After',current.after.render,A);
+ const iss=(current.F||[]).filter(f=>f.slide===i),chg=(current.log||[]).filter(e=>e.scope===`Slide ${i}`);
+ let h='';
+ if(iss.length)h+=`<div><b>Found</b><div class="chips" style="margin-top:6px">${iss.map(f=>`<span class="chip ${f.setting?(f.on?'':'off'):'info'}">${esc(f.text)}</span>`).join('')}</div></div>`;
+ if(chg.length)h+=`<div><b>Changed</b><ul style="margin:6px 0 0 18px;padding:0">${chg.map(e=>`<li>${esc(e.text)}</li>`).join('')}</ul></div>`;
+ if(!h)h='<span class="muted">Nothing found on this slide.</span>';
+ $('vInfo').innerHTML=h;
+}
+
 function renderAnalysis(){
- const{model:m}=current;const refs=computeRefs(m,settings.refSource);const F=findings(m,settings,refs);current.refs=refs;
+ const{model:m}=current;const refs=computeRefs(m,settings.refSource);const F=findings(m,settings,refs);current.refs=refs;current.F=F;if(!current.render)current.render=new Render(m.pkg,m);
  const unusedL=Object.values(m.layouts).filter(L=>!L.uses).length;
  let h=`<div class="panel"><div class="row" style="justify-content:space-between"><h2 style="margin:0">${esc(current.name)}</h2><label class="btn ghost" for="file" style="cursor:pointer">Choose another file</label></div>
  <div class="stats" style="margin-top:12px">
@@ -581,14 +803,14 @@ function renderAnalysis(){
  h+=`<h3>Reference position</h3><p style="margin:0">Slide number: <b>${fmtX(refs.sldNum)}</b>${refs.sldNum_master&&refs.sldNum_common&&!sameX(refs.sldNum_master,refs.sldNum_common)?` <span class="muted">(${settings.refSource==='master'?'master':'most common'}; the ${settings.refSource==='master'?'most common':'master'} position is ${fmtX(settings.refSource==='master'?refs.sldNum_common:refs.sldNum_master)})</span>`:''}${refs.ftr?`<br>Footer: <b>${fmtX(refs.ftr)}</b>`:''}${refs.dt?`<br>Date: <b>${fmtX(refs.dt)}</b>`:''}<br><span class="muted" style="font-size:13px">Measured from the top-left corner of the slide (left, top, then width × height).</span></p></div>`;
  // per-slide
  const bySlide={};for(const f of F)if(f.slide)(bySlide[f.slide]=bySlide[f.slide]||[]).push(f);
- const rows=m.slides.filter(S=>bySlide[S.index]);
- if(rows.length){
-  h+=`<div class="panel"><h2>Slide by slide <span class="muted" style="font-weight:400">(${rows.length} of ${m.slides.length} slides have something)</span></h2>
-  <div class="legend"><span><i style="background:var(--ok)"></i>slide number in place</span><span><i style="background:var(--warn)"></i>out of place / hand-made</span><span><i style="border:1px dashed var(--ok)"></i>reference position</span></div>
-  <div class="scroll"><table><thead><tr><th>#</th><th>Preview</th><th>Layout</th><th>Issues</th></tr></thead><tbody>`;
-  for(const S of rows)h+=`<tr><td class="n">${S.index}${S.hidden?'<br><span class="tag">hidden</span>':''}</td><td class="pic">${slideSvg(m,S,refs)}</td><td>${S.layout?esc(S.layout.name)+(m.masters.length>1?`<br><span class="muted" style="font-size:12.5px">${esc(S.layout.master.name)}</span>`:''):'—'}</td><td><div class="chips">${bySlide[S.index].map(f=>`<span class="chip ${f.setting?(f.on?'':'off'):'info'}">${esc(f.text)}</span>`).join('')}</div></td></tr>`;
-  h+=`</tbody></table></div></div>`;
- }
+ const withIssues=m.slides.filter(S=>bySlide[S.index]).length;
+ const rows=current.onlyIssues?m.slides.filter(S=>bySlide[S.index]):m.slides;
+ h+=`<div class="panel"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Slide by slide <span class="muted" style="font-weight:400">(${withIssues} of ${m.slides.length} slides have something)</span></h2>
+  <div class="row" style="gap:16px"><label><input type="checkbox" id="onlyIss" ${current.onlyIssues?'checked':''}> Only slides with issues</label><label><input type="checkbox" class="markT" ${viewer.mark?'checked':''}> Highlight slide numbers</label></div></div>
+  <div class="legend"><span><i style="border:2px solid #2f7a4f;background:rgba(47,122,79,.12)"></i>slide number in place</span><span><i style="border:2px solid #d0611f;background:rgba(208,97,31,.15)"></i>out of place / hand-made</span><span><i style="border:1px dashed #2f7a4f"></i>reference position</span><span>Click a slide to enlarge.</span></div>
+  <div class="scroll" style="max-height:760px"><table><thead><tr><th>#</th><th>Preview</th><th>Issues</th></tr></thead><tbody>`;
+ for(const S of rows)h+=`<tr><td class="n">${S.index}${S.hidden?'<br><span class="tag">hidden</span>':''}</td><td class="pic"><div data-thumb="b:${S.index}:240" class="clickable"></div></td><td><div class="muted" style="font-size:12.5px;margin-bottom:6px">${S.layout?esc(S.layout.name)+(m.masters.length>1?' · '+esc(S.layout.master.name):''):''}</div><div class="chips">${bySlide[S.index]?bySlide[S.index].map(f=>`<span class="chip ${f.setting?(f.on?'':'off'):'info'}">${esc(f.text)}</span>`).join(''):'<span class="chip ok">Looks fine</span>'}</div></td></tr>`;
+ h+=`</tbody></table></div></div>`;
  // masters/layouts
  h+=`<div class="panel"><h2>Slide masters &amp; layouts</h2><p class="muted" style="margin-top:0">Ticked items will be removed${settings.rmLayouts||settings.rmMasters?'':' (removal is switched off in Settings)'}. Untick anything you want to keep.</p><div class="scroll"><table><thead><tr><th>Remove</th><th>Name</th><th>Used by</th></tr></thead><tbody>`;
  for(const M of m.masters){
@@ -602,7 +824,10 @@ function renderAnalysis(){
  const gs=$('goSet');if(gs)gs.onclick=e=>{e.preventDefault();showTab('settings');};
  $('analysis').querySelectorAll('input[data-keep]').forEach(cb=>cb.onchange=()=>{current.keep[cb.dataset.keep]=!cb.checked;});
  $('go').onclick=runFix;
+ $('onlyIss').onchange=e=>{current.onlyIssues=e.target.checked;renderAnalysis();};
+ bindMark($('analysis'));mountThumbs($('analysis'));
 }
+function bindMark(root){root.querySelectorAll('.markT').forEach(cb=>cb.onchange=()=>{viewer.mark=cb.checked;document.querySelectorAll('.markT').forEach(x=>x.checked=viewer.mark);mountThumbs($('analysis'));if(!$('result').classList.contains('hidden'))mountThumbs($('result'));});}
 function compact(a){const o=[];for(let i=0;i<a.length;){let j=i;while(j+1<a.length&&a[j+1]===a[j]+1)j++;o.push(j>i?`${a[i]}–${a[j]}`:`${a[i]}`);i=j+1;}return o.join(', ');}
 
 async function runFix(){
@@ -611,14 +836,21 @@ async function runFix(){
   const r=await fixDeck(current.data,settings,current.keep);
   // verify
   const pkg2=await openPkg(await r.out.arrayBuffer());const m2=analyze(pkg2);const F2=findings(m2,settings,r.refs).filter(f=>f.on);
-  const name=current.name.replace(/(\.pptx|\.pptm)$/i,'')+'_tidy'+(/\.pptm$/i.test(current.name)?'.pptm':'.pptx');
+  current.after={pkg:pkg2,model:m2,render:new Render(pkg2,m2)};current.log=r.log;
+  const ext=/\.pptm$/i.test(current.name)?'.pptm':'.pptx';const nameFor=()=>settings.keepName?current.name:current.name.replace(/(\.pptx|\.pptm)$/i,'')+'_tidy'+ext;let name=nameFor();
   const url=URL.createObjectURL(r.out);
   const groups={};for(const e of r.log)(groups[e.scope]=groups[e.scope]||[]).push(e.text);
   const slideScopes=Object.keys(groups).filter(k=>k.startsWith('Slide ')&&k!=='Slide masters').length;
   let h=`<div class="panel"><h2>Done</h2>
   <div class="stats"><div class="stat"><b>${r.log.length}</b><span>changes made</span></div><div class="stat"><b>${slideScopes}</b><span>slides touched</span></div><div class="stat"><b>${r.removed.layouts}</b><span>layouts removed</span></div><div class="stat"><b>${r.removed.masters}</b><span>masters removed</span></div><div class="stat"><b>${fmtSize(r.out.size)}</b><span>new size (was ${fmtSize(current.size)})</span></div></div>
   <div class="banner ${F2.length?'warn':''}" style="margin-top:14px">${F2.length?`<b>Re-check of the fixed file:</b> ${F2.length} item${F2.length>1?'s':''} could not be fixed automatically — ${F2.slice(0,6).map(f=>(f.slide?'slide '+f.slide+': ':'')+esc(f.text)).join('; ')}${F2.length>6?'…':''}`:'<b>Re-check of the fixed file:</b> no remaining issues for the fixes you switched on.'}</div>
-  <div class="row"><button class="btn" id="dl">Download ${esc(name)}</button><span class="muted" style="font-size:13px" id="dlNote">Open it in PowerPoint and flip through once — automatic fixes can't judge intent.</span></div></div>`;
+  <div class="row"><button class="btn" id="dl">Download ${esc(name)}</button><label style="font-size:14px"><input type="checkbox" id="keepName" ${settings.keepName?'checked':''}> Keep original file name</label><span class="muted" style="font-size:13px" id="dlNote">Open it in PowerPoint and flip through once — automatic fixes can't judge intent.</span></div></div>`;
+  const changed=[...new Set(r.log.map(e=>(e.scope.match(/^Slide (\d+)$/)||[])[1]).filter(Boolean).map(Number))].sort((a,b)=>a-b);
+  if(changed.length){
+   h+=`<div class="panel"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Before &amp; after <span class="muted" style="font-weight:400">(${changed.length} slide${changed.length>1?'s':''} changed)</span></h2><label><input type="checkbox" class="markT" ${viewer.mark?'checked':''}> Highlight slide numbers</label></div><p class="muted" style="margin:4px 0 10px;font-size:13px">Click a slide to compare at full size; use ← → to step through the whole deck.</p><div class="scroll" style="max-height:900px"><table><thead><tr><th>#</th><th>Before</th><th>After</th></tr></thead><tbody>`;
+   for(const i of changed)h+=`<tr><td class="n">${i}</td><td><div data-thumb="b:${i}:300" class="clickable"></div></td><td><div data-thumb="a:${i}:300" class="clickable"></div></td></tr>`;
+   h+=`</tbody></table></div></div>`;
+  }
   if(r.log.length){
    h+=`<div class="panel log"><h2>Change log</h2>`;
    const order=Object.keys(groups).sort((a,b)=>{const na=+(a.match(/^Slide (\d+)/)||[])[1]||1e9,nb=+(b.match(/^Slide (\d+)/)||[])[1]||1e9;return na-nb||a.localeCompare(b);});
@@ -626,6 +858,8 @@ async function runFix(){
    h+=`</div>`;
   }
   $('result').innerHTML=h;$('result').classList.remove('hidden');$('result').scrollIntoView({behavior:'smooth'});
+  mountThumbs($('result'));bindMark($('result'));
+  $('keepName').onchange=e=>{settings.keepName=e.target.checked;saveSettings();renderSettings();updateCount();name=nameFor();$('dl').textContent='Download '+name;};
   $('dl').onclick=async()=>{
    const note=$('dlNote');
    const dlNs=await dlReady;
@@ -635,6 +869,10 @@ async function runFix(){
  }catch(e){console.error(e);$('result').innerHTML=`<div class="panel banner warn"><b>Something went wrong while fixing:</b> ${esc(e.message||e)}</div>`;$('result').classList.remove('hidden');}
  btn.disabled=false;btn.textContent='Apply fixes';
 }
+$('vPrev').onclick=()=>{viewer.idx--;drawViewer();};$('vNext').onclick=()=>{viewer.idx++;drawViewer();};$('vClose').onclick=closeViewer;
+$('viewer').onclick=e=>{if(e.target.id==='viewer')closeViewer();};
+bindMark($('viewer'));document.querySelectorAll('#viewer .markT').forEach(cb=>cb.addEventListener('change',drawViewer));
+addEventListener('keydown',e=>{if($('viewer').classList.contains('hidden'))return;if(e.key==='Escape')closeViewer();else if(e.key==='ArrowLeft'){viewer.idx--;drawViewer();}else if(e.key==='ArrowRight'){viewer.idx++;drawViewer();}});
 renderSettings();updateCount();
 const dlReady=(window.claude&&window.claude.use)?window.claude.use('downloads').catch(()=>null):Promise.resolve(null);
 </script>
