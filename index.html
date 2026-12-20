@@ -45,6 +45,7 @@ th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertic
 th{font-weight:600;color:var(--muted);font-size:12.5px;text-transform:uppercase;letter-spacing:.03em}
 td.n{width:52px;font-variant-numeric:tabular-nums;color:var(--muted)}
 td.pic{width:256px}.thumb,.sl{border-radius:4px;box-shadow:0 0 0 1px var(--line);background:#fff}.clickable{cursor:zoom-in}
+.dropT{border:2px dashed var(--line)!important;transition:.15s}.dropT.hover{border-color:var(--accent)!important;background:var(--accent-2)!important;transform:scale(1.03)}
 .chip.act{cursor:pointer;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;border:0;font:inherit;font-size:12.5px;transition:filter .1s}
 .chip.act:hover{filter:brightness(.95)}.chip.act:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .chip.ovr{box-shadow:inset 0 0 0 1.5px currentColor}
@@ -579,6 +580,14 @@ const drop=$('drop');
 ['dragenter','dragover'].forEach(e=>drop.addEventListener(e,ev=>{ev.preventDefault();drop.classList.add('hover');}));
 ['dragleave','drop'].forEach(e=>drop.addEventListener(e,ev=>{ev.preventDefault();drop.classList.remove('hover');}));
 drop.addEventListener('drop',ev=>{const f=ev.dataTransfer.files[0];if(f)loadFile(f);});
+{
+ const isFiles=e=>e.dataTransfer&&[...(e.dataTransfer.types||[])].includes('Files');
+ let depth=0;
+ document.addEventListener('dragenter',e=>{if(!isFiles(e))return;e.preventDefault();const t=e.target.closest&&e.target.closest('.dropT');document.querySelectorAll('.dropT').forEach(x=>x.classList.toggle('hover',x===t));});
+ document.addEventListener('dragover',e=>{if(!isFiles(e))return;e.preventDefault();const t=e.target.closest&&e.target.closest('.dropT');document.querySelectorAll('.dropT').forEach(x=>x.classList.toggle('hover',x===t));});
+ document.addEventListener('dragleave',e=>{if(!e.relatedTarget)document.querySelectorAll('.dropT').forEach(x=>x.classList.remove('hover'));});
+ document.addEventListener('drop',e=>{if(!isFiles(e))return;e.preventDefault();document.querySelectorAll('.dropT').forEach(x=>x.classList.remove('hover'));if(e.target.closest&&e.target.closest('#drop'))return;const f=e.dataTransfer.files[0];if(f&&e.target.closest&&e.target.closest('.dropT'))loadFile(f);});
+}
 $('file').onchange=e=>{const f=e.target.files[0];if(f)loadFile(f);e.target.value='';};
 
 async function loadFile(f){
@@ -800,7 +809,7 @@ function drawInfo(){
 function renderAnalysis(){
  const{model:m}=current;const refs=computeRefs(m,settings.refSource);current.ov=current.ov||{};const F=findings(m,settings,refs,current.ov);current.refs=refs;current.F=F;if(!current.render)current.render=new Render(m.pkg,m);
  const unusedL=Object.values(m.layouts).filter(L=>!L.uses).length;
- let h=`<div class="panel"><div class="row" style="justify-content:space-between"><h2 style="margin:0">${esc(current.name)}</h2><label class="btn ghost" for="file" style="cursor:pointer">Choose another file</label></div>
+ let h=`<div class="panel"><div class="row" style="justify-content:space-between"><h2 style="margin:0">${esc(current.name)}</h2><label class="btn ghost dropT" for="file" style="cursor:pointer" title="Click to choose, or drop a .pptx file here">Choose or drop another file</label></div>
  <div class="stats" style="margin-top:12px">
   <div class="stat"><b>${m.slides.length}</b><span>slides${m.slides.filter(S=>S.hidden).length?` (${m.slides.filter(S=>S.hidden).length} hidden)`:''}</span></div>
   <div class="stat"><b>${m.slides.filter(S=>S.ph.sldNum.length).length}</b><span>with a real slide number</span></div>
