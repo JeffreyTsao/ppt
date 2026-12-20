@@ -1,0 +1,642 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Slide Tidy</title>
+<meta name="claude:search" content="A PowerPoint clean-up tool: drop in a .pptx and it checks slide numbers, footers, dates and slide masters, lists every problem per slide, applies the fixes you switch on, and lets you download the cleaned deck. Includes a settings tab of on/off switches for each fix. Runs in the browser.">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<style>
+:root{
+  --bg:#f6f5f1; --panel:#ffffff; --ink:#1d1f23; --muted:#6a6f78; --line:#e3e1da;
+  --accent:#2f5d50; --accent-2:#e3efe9; --warn:#b4562a; --warn-bg:#fbeee6; --off:#8a8f98; --off-bg:#efeeea;
+  --ok:#2f7a4f; --radius:10px;
+}
+@media (prefers-color-scheme: dark){
+  :root{--bg:#16181b;--panel:#1f2226;--ink:#e9e7e2;--muted:#9aa0a8;--line:#30343a;--accent:#7cc3a8;--accent-2:#1f3a31;--warn:#f0a070;--warn-bg:#3a271d;--off:#8d939b;--off-bg:#2a2d32;--ok:#7cd3a0}
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{padding:22px 24px 0;max-width:1080px;margin:0 auto}
+h1{font-size:22px;margin:0 0 2px;letter-spacing:-.01em}
+.sub{color:var(--muted);margin:0 0 16px}
+nav{display:flex;gap:4px;border-bottom:1px solid var(--line)}
+nav button{background:none;border:0;padding:10px 14px;font:inherit;color:var(--muted);cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px}
+nav button.active{color:var(--ink);border-bottom-color:var(--accent);font-weight:600}
+main{max-width:1080px;margin:0 auto;padding:20px 24px 60px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:18px 20px;margin-bottom:16px}
+.drop{display:block;border:2px dashed var(--line);border-radius:var(--radius);padding:36px;text-align:center;cursor:pointer;background:var(--panel);transition:.15s}
+.drop.hover{border-color:var(--accent);background:var(--accent-2)}
+.drop strong{display:block;font-size:17px;margin-bottom:4px}
+.drop small{color:var(--muted)}
+h2{font-size:16px;margin:0 0 12px}
+h3{font-size:14px;margin:18px 0 8px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
+.stat{background:var(--bg);border-radius:8px;padding:10px 12px}
+.stat b{display:block;font-size:20px}
+.stat span{color:var(--muted);font-size:13px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{font-size:12.5px;padding:3px 9px;border-radius:99px;background:var(--warn-bg);color:var(--warn);white-space:nowrap}
+.chip.off{background:var(--off-bg);color:var(--off)}
+.chip.info{background:var(--off-bg);color:var(--muted)}
+.chip.ok{background:var(--accent-2);color:var(--ok)}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-weight:600;color:var(--muted);font-size:12.5px;text-transform:uppercase;letter-spacing:.03em}
+td.n{width:52px;font-variant-numeric:tabular-nums;color:var(--muted)}
+td.pic{width:110px}
+.btn{background:var(--accent);color:#fff;border:0;border-radius:8px;padding:10px 18px;font:inherit;font-weight:600;cursor:pointer}
+@media (prefers-color-scheme: dark){.btn{color:#10201a}}
+.btn:disabled{opacity:.5;cursor:default}
+.btn.ghost{background:none;color:var(--accent);border:1px solid var(--line)}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.muted{color:var(--muted)}
+.group{margin-bottom:20px}
+.setting{display:flex;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
+.setting:last-child{border-bottom:0}
+.setting.sub{padding-left:34px}
+.setting .txt{flex:1}
+.setting .txt b{font-weight:600;display:block}
+.setting .txt small{color:var(--muted)}
+.switch{position:relative;width:38px;height:22px;flex:none;margin-top:2px}
+.switch input{opacity:0;width:0;height:0}
+.switch span{position:absolute;inset:0;background:var(--line);border-radius:99px;cursor:pointer;transition:.15s}
+.switch span:before{content:"";position:absolute;width:16px;height:16px;left:3px;top:3px;background:#fff;border-radius:50%;transition:.15s}
+.switch input:checked+span{background:var(--accent)}
+.switch input:checked+span:before{transform:translateX(16px)}
+.switch input:disabled+span{opacity:.4}
+select,input[type=text]{font:inherit;padding:5px 8px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink)}
+.radio{display:flex;gap:16px;flex-wrap:wrap;margin-top:6px}
+.log details{border-bottom:1px solid var(--line);padding:6px 0}
+.log summary{cursor:pointer;font-weight:600}
+.log ul{margin:6px 0 4px 18px;padding:0}
+.log li{margin:2px 0}
+.hidden{display:none}
+.banner{padding:12px 14px;border-radius:8px;background:var(--accent-2);color:var(--ink);margin-bottom:12px}
+.banner.warn{background:var(--warn-bg)}
+.legend{font-size:12.5px;color:var(--muted);display:flex;gap:14px;align-items:center;margin:4px 0 10px}
+.legend i{display:inline-block;width:14px;height:9px;border-radius:2px;vertical-align:middle;margin-right:4px}
+.scroll{max-height:520px;overflow:auto}
+.tag{font-size:11.5px;padding:1px 6px;border-radius:4px;background:var(--off-bg);color:var(--muted);margin-left:6px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Slide Tidy</h1>
+  <p class="sub">Checks a PowerPoint file's page numbers, footers and slide masters, fixes what you allow, and gives you the cleaned file. Everything runs in your browser — the file is never uploaded.</p>
+  <nav>
+    <button id="tabFix" class="active">Fix a deck</button>
+    <button id="tabSettings">Settings <span id="setCount" class="tag"></span></button>
+  </nav>
+</header>
+<main>
+<section id="viewFix">
+  <label class="drop" id="drop">
+    <input type="file" id="file" accept=".pptx,.pptm" hidden>
+    <strong>Drop a .pptx file here, or click to choose</strong>
+    <small>Works with PowerPoint 2007+ files (.pptx / .pptm)</small>
+  </label>
+  <div id="analysis" class="hidden"></div>
+  <div id="result" class="hidden"></div>
+</section>
+<section id="viewSettings" class="hidden"></section>
+</main>
+
+<script>
+/*CORE-START*/
+const NS={p:'http://schemas.openxmlformats.org/presentationml/2006/main',a:'http://schemas.openxmlformats.org/drawingml/2006/main',r:'http://schemas.openxmlformats.org/officeDocument/2006/relationships',rel:'http://schemas.openxmlformats.org/package/2006/relationships',ct:'http://schemas.openxmlformats.org/package/2006/content-types'};
+const EMU_IN=914400, TOL=18288; // 0.02 inch
+
+/* ---------- settings definition ---------- */
+const SETTINGS=[
+ {group:'Page numbers',items:[
+  {key:'snField',def:true,label:'Make typed numbers automatic',desc:'A slide-number box containing typed text (e.g. "7") is turned into an automatic slide-number field, so it is always right after slides move.'},
+  {key:'snPos',def:true,label:'Put every slide number in the same place and size',desc:'Slide numbers that were dragged or resized are moved to the reference position (see "Reference position" below).'},
+  {key:'snManual',def:true,label:'Replace hand-made number text boxes',desc:'Small text boxes near the top or bottom edge that hold only a number (or "Page 5"), or a slide-number field in an ordinary text box, are swapped for a real slide-number placeholder.'},
+  {key:'snDup',def:true,label:'Remove duplicate slide numbers',desc:'If a slide has more than one slide-number placeholder, only the first is kept.'},
+  {key:'snStyle',def:true,label:'Give all slide numbers the same look',desc:'Font size, bold/italic, colour and alignment on odd-one-out slide numbers are set to match the most common style in the deck.'},
+  {key:'snAdd',def:false,label:'Add slide numbers to slides that have none',desc:'Adds an automatic slide number at the reference position.'},
+  {key:'snSkipFirst',def:true,sub:'snAdd',label:'…except the first (title) slide',desc:''},
+  {key:'snSkipHidden',def:false,sub:'snAdd',label:'…and except hidden slides',desc:''},
+ ]},
+ {group:'Footers & dates',items:[
+  {key:'ftrPos',def:true,label:'Align footers',desc:'Footer text boxes that were moved or resized go back to the reference position.'},
+  {key:'dtPos',def:true,label:'Align dates',desc:'Date boxes that were moved or resized go back to the reference position.'},
+  {key:'ftrText',def:false,label:'Use the same footer text on every slide',desc:'Footers whose text differs from the most common footer text are changed to match it.'},
+ ]},
+ {group:'Reference position',items:[
+  {key:'refSource',type:'radio',def:'common',label:'Where numbers, footers and dates should sit',options:[['common','Where most slides already have them'],['master','Where the slide master puts them']],desc:'Applies to the three fixes above.'},
+  {key:'alignLayouts',def:true,label:'Also fix the layouts and masters',desc:'Moves the slide-number, footer and date boxes on every layout and master to the same position, so new slides come out right.'},
+ ]},
+ {group:'Text clean-up',items:[
+  {key:'emptyPh',def:true,label:'Delete empty placeholders',desc:'Unused "Click to add text" boxes left on slides. They are invisible in a slideshow but clutter editing and can shift layouts.'},
+  {key:'emptyBox',def:true,label:'Delete empty text boxes',desc:'Text boxes with no text, no fill and no outline.'},
+  {key:'doubleSpace',def:true,label:'Collapse double spaces',desc:'Two or more spaces between words become one. Leading indentation is left alone.'},
+  {key:'trailingPara',def:true,label:'Remove empty lines at the end of text boxes',desc:'Trailing blank paragraphs throw off vertical centring.'},
+  {key:'fonts',def:false,label:'Remove hard-coded fonts (use the theme fonts)',desc:'Text formatted with a specific font name goes back to the theme heading/body font. Off by default because some fonts are intentional (e.g. code, symbols).'},
+  {key:'lang',def:false,label:'Set one proofing language',desc:'Mixed proofing languages make spell-check skip text pasted from elsewhere.',extra:'langValue'},
+ ]},
+ {group:'Layout',items:[
+  {key:'titlePos',def:false,label:'Reset moved titles to the layout position',desc:'Same as PowerPoint\'s "Reset" for title boxes only. Off by default because titles are often moved on purpose.'},
+  {key:'offSlide',def:false,label:'Delete objects parked off the slide',desc:'Objects entirely outside the slide area. Off by default because people park notes and spare graphics there.'},
+ ]},
+ {group:'Slide master clean-up',items:[
+  {key:'rmLayouts',def:true,label:'Remove unused layouts',desc:'Layouts no slide uses. You can keep individual layouts in the list after loading a file. Each master always keeps at least one layout.'},
+  {key:'rmMasters',def:true,label:'Remove unused slide masters',desc:'Masters (with their themes) that no slide uses, typically left behind by pasting slides from other decks. The last master is never removed.'},
+  {key:'mergeMasters',def:false,label:'Merge duplicate masters',desc:'Slides that use a secondary master are switched to the layout of the same name in the main master, so the extra master becomes unused. Check the result: those slides take on the main master\'s look.'},
+  {key:'rmMedia',def:true,label:'Delete orphaned pictures and media',desc:'Images, embedded files and charts no longer referenced anywhere (for example, backgrounds of removed layouts). Makes the file smaller.'},
+ ]},
+];
+const LANGS=['en-US','en-GB','en-AU','en-CA','de-DE','fr-FR','es-ES','it-IT','nl-NL','pt-BR','ja-JP','zh-CN','zh-TW','ko-KR'];
+function defaultSettings(){const s={langValue:'en-US'};for(const g of SETTINGS)for(const it of g.items)s[it.key]=it.def;return s;}
+
+/* ---------- DOM helpers (work in browsers and xmldom) ---------- */
+function list(nl){const o=[];if(!nl)return o;for(let i=0;i<nl.length;i++)o.push(nl.item?nl.item(i):nl[i]);return o;}
+function desc(el,ns,ln){return el?list(el.getElementsByTagNameNS(ns,ln)):[];}
+function kids(el,ns,ln){if(!el)return[];return list(el.childNodes).filter(n=>n.nodeType===1&&(!ln||(n.localName===ln&&n.namespaceURI===ns)));}
+function kid(el,ns,ln){return kids(el,ns,ln)[0]||null;}
+function walk(el,...steps){let c=el;for(const[ns,ln]of steps){c=kid(c,NS[ns],ln);if(!c)return null;}return c;}
+function rm(el){if(el&&el.parentNode)el.parentNode.removeChild(el);}
+function attached(el){let n=el;while(n){if(n.nodeType===9)return true;n=n.parentNode;}return false;}
+function dirOf(p){const i=p.lastIndexOf('/');return i<0?'':p.slice(0,i);}
+function baseName(p){return p.slice(p.lastIndexOf('/')+1);}
+function resolvePath(base,t){if(t.startsWith('/'))return t.slice(1);const parts=base?base.split('/'):[];for(const s of t.split('/')){if(s==='..')parts.pop();else if(s!=='.'&&s!=='')parts.push(s);}return parts.join('/');}
+function relsPath(part){if(!part)return'_rels/.rels';const d=dirOf(part);return(d?d+'/':'')+'_rels/'+baseName(part)+'.rels';}
+function relPath(fromDir,to){const a=fromDir?fromDir.split('/'):[];const b=to.split('/');let i=0;while(i<a.length&&i<b.length-1&&a[i]===b[i])i++;return'../'.repeat(a.length-i)+b.slice(i).join('/');}
+function guid(){const h=()=>Math.floor(Math.random()*16).toString(16).toUpperCase();const s=n=>Array.from({length:n},h).join('');return`{${s(8)}-${s(4)}-4${s(3)}-${'89AB'[Math.floor(Math.random()*4)]}${s(3)}-${s(12)}}`;}
+function xesc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+function textOf(el){if(!el)return'';const pt=p=>desc(p,NS.a,'t').map(t=>t.textContent).join('');if(el.localName==='p'&&el.namespaceURI===NS.a)return pt(el);return desc(el,NS.a,'p').map(pt).join('\n');}
+function inch(v){return(v/EMU_IN).toFixed(2)+'"';}
+function fmtX(X){return X?`${inch(X.x)}, ${inch(X.y)} (${inch(X.cx)} × ${inch(X.cy)})`:'—';}
+
+/* ---------- package ---------- */
+class Pkg{
+ constructor(zip){this.zip=zip;this.text={};this.docs={};this.dirty=new Set();this.deleted=new Set();}
+ async load(){const names=Object.keys(this.zip.files).filter(n=>!this.zip.files[n].dir&&/\.(xml|rels)$/i.test(n));await Promise.all(names.map(async n=>{this.text[n]=await this.zip.file(n).async('string');}));}
+ has(p){return(p in this.text||!!this.zip.files[p])&&!this.deleted.has(p);}
+ doc(p){if(!(p in this.text)||this.deleted.has(p))return null;if(!this.docs[p])this.docs[p]=new DOMParser().parseFromString(this.text[p],'application/xml');return this.docs[p];}
+ touch(p){this.dirty.add(p);}
+ rels(part){const rp=relsPath(part);const d=this.doc(rp);if(!d)return[];const base=dirOf(part);return kids(d.documentElement,NS.rel,'Relationship').map(el=>{const ext=el.getAttribute('TargetMode')==='External';const t=el.getAttribute('Target')||'';return{id:el.getAttribute('Id'),type:el.getAttribute('Type')||'',target:ext?t:resolvePath(base,t),external:ext,el,relsPath:rp};});}
+ removeRel(rel){rm(rel.el);this.touch(rel.relsPath);}
+ setRelTarget(part,rel,target){rel.el.setAttribute('Target',relPath(dirOf(part),target));this.touch(rel.relsPath);}
+ parts(){return Object.keys(this.zip.files).filter(n=>!this.zip.files[n].dir&&!this.deleted.has(n));}
+ del(p){if(this.zip.files[p])this.deleted.add(p);}
+ async build(type){
+  const ser=new XMLSerializer();
+  for(const p of this.dirty){if(this.deleted.has(p)||!this.docs[p])continue;let s=ser.serializeToString(this.docs[p]).replace(/^<\?xml[^>]*\?>\s*/,'');this.zip.file(p,'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n'+s);}
+  for(const p of this.deleted)this.zip.remove(p);
+  return this.zip.generateAsync({type:type||'blob',compression:'DEFLATE',compressionOptions:{level:6},mimeType:'application/vnd.openxmlformats-officedocument.presentationml.presentation'});
+ }
+}
+async function openPkg(data){const zip=await JSZip.loadAsync(data);const pkg=new Pkg(zip);await pkg.load();return pkg;}
+
+/* ---------- shape helpers ---------- */
+const spTree=d=>d?walk(d.documentElement,['p','cSld'],['p','spTree']):null;
+const phOf=sp=>walk(sp,['p','nvSpPr'],['p','nvPr'],['p','ph']);
+const phType=ph=>ph.getAttribute('type')||'body';
+const TOPSHAPES=['sp','pic','graphicFrame','grpSp','cxnSp','contentPart'];
+function xfrmEl(sh){const ln=sh.localName;if(ln==='graphicFrame')return kid(sh,NS.p,'xfrm');if(ln==='grpSp')return walk(sh,['p','grpSpPr'],['a','xfrm']);return walk(sh,['p','spPr'],['a','xfrm']);}
+function readX(x){if(!x)return null;const o=kid(x,NS.a,'off'),e=kid(x,NS.a,'ext');if(!o||!e)return null;return{x:+o.getAttribute('x'),y:+o.getAttribute('y'),cx:+e.getAttribute('cx'),cy:+e.getAttribute('cy')};}
+const ownX=sp=>readX(xfrmEl(sp));
+function sameX(a,b){return!!(a&&b&&Math.abs(a.x-b.x)<=TOL&&Math.abs(a.y-b.y)<=TOL&&Math.abs(a.cx-b.cx)<=TOL&&Math.abs(a.cy-b.cy)<=TOL);}
+function xKey(X){const q=v=>Math.round(v/9144);return[q(X.x),q(X.y),q(X.cx),q(X.cy)].join(',');}
+function setX(doc,sp,X){
+ let spPr=kid(sp,NS.p,'spPr');
+ if(!spPr){spPr=doc.createElementNS(NS.p,'p:spPr');const nv=kid(sp,NS.p,'nvSpPr');sp.insertBefore(spPr,nv?nv.nextSibling:sp.firstChild);}
+ let x=kid(spPr,NS.a,'xfrm');if(!x){x=doc.createElementNS(NS.a,'a:xfrm');spPr.insertBefore(x,spPr.firstChild);}
+ let o=kid(x,NS.a,'off');if(!o){o=doc.createElementNS(NS.a,'a:off');x.insertBefore(o,x.firstChild);}
+ let e=kid(x,NS.a,'ext');if(!e){e=doc.createElementNS(NS.a,'a:ext');x.insertBefore(e,o.nextSibling);}
+ o.setAttribute('x',String(Math.round(X.x)));o.setAttribute('y',String(Math.round(X.y)));
+ e.setAttribute('cx',String(Math.round(X.cx)));e.setAttribute('cy',String(Math.round(X.cy)));
+}
+function findPh(doc,types){const t=spTree(doc);if(!t)return null;for(const sp of desc(t,NS.p,'sp')){const ph=phOf(sp);if(ph&&types.includes(phType(ph)))return sp;}return null;}
+const TYPES={sldNum:['sldNum'],ftr:['ftr'],dt:['dt']};
+const slnFields=sp=>desc(sp,NS.a,'fld').filter(f=>f.getAttribute('type')==='slidenum');
+function firstRPr(sp){const tb=kid(sp,NS.p,'txBody');for(const p of kids(tb,NS.a,'p'))for(const c of kids(p))if(c.localName==='r'||c.localName==='fld'){return kid(c,NS.a,'rPr');}return null;}
+function styleSig(sp){
+ const s={};const tb=kid(sp,NS.p,'txBody');const p=kid(tb,NS.a,'p');if(!p)return s;
+ const ppr=kid(p,NS.a,'pPr');if(ppr&&ppr.getAttribute('algn'))s.algn=ppr.getAttribute('algn');
+ const r=firstRPr(sp);
+ if(r){for(const k of['sz','b','i'])if(r.getAttribute(k))s[k]=r.getAttribute(k);const sf=kid(r,NS.a,'solidFill');if(sf){const c=kids(sf)[0];if(c&&c.getAttribute('val'))s.color=c.localName+':'+c.getAttribute('val');}}
+ return s;
+}
+const sigKey=s=>['algn','sz','b','i','color'].map(k=>s[k]||'').join('|');
+function sigText(s){const o=[];if(s.sz)o.push((s.sz/100)+' pt');if(s.b==='1')o.push('bold');if(s.i==='1')o.push('italic');if(s.color)o.push('colour '+s.color.split(':')[1]);if(s.algn)o.push({l:'left',ctr:'centred',r:'right',just:'justified'}[s.algn]||s.algn);return o.length?o.join(', '):'master style';}
+function applySig(doc,sp,s){
+ const tb=kid(sp,NS.p,'txBody');
+ for(const p of kids(tb,NS.a,'p')){
+  let ppr=kid(p,NS.a,'pPr');if(ppr)ppr.removeAttribute('algn');
+  if(s.algn){if(!ppr){ppr=doc.createElementNS(NS.a,'a:pPr');p.insertBefore(ppr,p.firstChild);}ppr.setAttribute('algn',s.algn);}
+  const rprs=[];
+  for(const c of kids(p)){if(c.localName==='r'||c.localName==='fld'){let r=kid(c,NS.a,'rPr');if(!r){r=doc.createElementNS(NS.a,'a:rPr');r.setAttribute('lang','en-US');c.insertBefore(r,c.firstChild);}rprs.push(r);}else if(c.localName==='endParaRPr')rprs.push(c);}
+  for(const r of rprs){
+   for(const k of['sz','b','i']){r.removeAttribute(k);if(s[k])r.setAttribute(k,s[k]);}
+   for(const f of['solidFill','gradFill','noFill','pattFill'])kids(r,NS.a,f).forEach(rm);
+   if(s.color){const[ln,val]=s.color.split(':');const sf=doc.createElementNS(NS.a,'a:solidFill');const c=doc.createElementNS(NS.a,'a:'+ln);c.setAttribute('val',val);sf.appendChild(c);const lnEl=kid(r,NS.a,'ln');r.insertBefore(sf,lnEl?lnEl.nextSibling:r.firstChild);}
+  }
+ }
+}
+function makeField(doc,rpr,num){const f=doc.createElementNS(NS.a,'a:fld');f.setAttribute('id',guid());f.setAttribute('type','slidenum');let r=rpr?rpr.cloneNode(true):doc.createElementNS(NS.a,'a:rPr');if(!rpr)r.setAttribute('lang','en-US');f.appendChild(r);const t=doc.createElementNS(NS.a,'a:t');t.textContent=String(num);f.appendChild(t);return f;}
+function makeRun(doc,rpr,text){const r=doc.createElementNS(NS.a,'a:r');if(rpr)r.appendChild(rpr.cloneNode(true));const t=doc.createElementNS(NS.a,'a:t');t.textContent=text;r.appendChild(t);return r;}
+function toField(doc,sp,num){
+ let tb=kid(sp,NS.p,'txBody');
+ if(!tb){tb=doc.createElementNS(NS.p,'p:txBody');tb.appendChild(doc.createElementNS(NS.a,'a:bodyPr'));tb.appendChild(doc.createElementNS(NS.a,'a:lstStyle'));sp.appendChild(tb);}
+ let paras=kids(tb,NS.a,'p');
+ for(const p of paras){
+  const runs=kids(p).filter(c=>c.localName==='r');const txt=runs.map(r=>{const t=kid(r,NS.a,'t');return t?t.textContent:'';}).join('');
+  const m=txt.match(/^([\s\S]*?)(\d+)(\D*)$/);if(!m)continue;
+  const rpr=runs[0]?kid(runs[0],NS.a,'rPr'):null;const end=kid(p,NS.a,'endParaRPr');runs.forEach(rm);
+  if(m[1])p.insertBefore(makeRun(doc,rpr,m[1]),end);p.insertBefore(makeField(doc,rpr,num),end);if(m[3])p.insertBefore(makeRun(doc,rpr,m[3]),end);
+  return;
+ }
+ let p=paras[0];if(!p){p=doc.createElementNS(NS.a,'a:p');tb.appendChild(p);}
+ const runs=kids(p).filter(c=>c.localName==='r');const rpr=runs[0]?kid(runs[0],NS.a,'rPr'):null;runs.forEach(rm);
+ p.insertBefore(makeField(doc,rpr,num),kid(p,NS.a,'endParaRPr'));
+}
+function maxShapeId(doc){let m=1;for(const c of desc(doc.documentElement,NS.p,'cNvPr'))m=Math.max(m,+c.getAttribute('id')||0);return m;}
+function insertShape(tree,sp){const ext=kid(tree,NS.p,'extLst');tree.insertBefore(sp,ext);}
+function isEmptyText(sp){const tb=kid(sp,NS.p,'txBody');if(!tb)return true;return textOf(tb).trim()===''&&desc(tb,NS.a,'fld').length===0;}
+function hasVisibleFill(sp){const spPr=kid(sp,NS.p,'spPr');if(kid(sp,NS.p,'style'))return true;if(!spPr)return false;if(['solidFill','gradFill','blipFill','pattFill','grpFill'].some(f=>kid(spPr,NS.a,f)))return true;const ln=kid(spPr,NS.a,'ln');if(ln&&!kid(ln,NS.a,'noFill'))return true;return false;}
+const RPR_TAGS=['rPr','endParaRPr','defRPr'];
+
+/* ---------- analysis ---------- */
+function analyze(pkg){
+ const presRel=pkg.rels('').find(r=>/\/officeDocument$/.test(r.type));const presPath=presRel?presRel.target:'ppt/presentation.xml';
+ const pres=pkg.doc(presPath);if(!pres)throw new Error('This does not look like a PowerPoint file (no presentation.xml).');
+ const root=pres.documentElement;const sz=kid(root,NS.p,'sldSz');
+ const W=sz?+sz.getAttribute('cx'):12192000,H=sz?+sz.getAttribute('cy'):6858000;
+ const first=+(root.getAttribute('firstSlideNum')||1);
+ const presRels=pkg.rels(presPath);
+ const masters=[],layouts={};
+ for(const m of kids(kid(root,NS.p,'sldMasterIdLst'),NS.p,'sldMasterId')){
+  const rid=m.getAttributeNS(NS.r,'id');const rel=presRels.find(r=>r.id===rid);if(!rel)continue;
+  const md=pkg.doc(rel.target);if(!md)continue;const mrels=pkg.rels(rel.target);
+  const th=mrels.find(r=>/\/theme$/.test(r.type));let name='';if(th){const td=pkg.doc(th.target);if(td)name=td.documentElement.getAttribute('name')||'';}
+  const M={path:rel.target,rel,idEl:m,name:name||baseName(rel.target),doc:md,layouts:[],uses:0};
+  for(const l of kids(kid(md.documentElement,NS.p,'sldLayoutIdLst'),NS.p,'sldLayoutId')){
+   const lrid=l.getAttributeNS(NS.r,'id');const lr=mrels.find(r=>r.id===lrid);if(!lr)continue;const ld=pkg.doc(lr.target);if(!ld)continue;
+   const cs=kid(ld.documentElement,NS.p,'cSld');
+   const L={path:lr.target,rel:lr,idEl:l,master:M,doc:ld,name:(cs&&cs.getAttribute('name'))||baseName(lr.target),type:ld.documentElement.getAttribute('type')||'',uses:0,slides:[]};
+   layouts[L.path]=L;M.layouts.push(L);
+  }
+  masters.push(M);
+ }
+ const slides=[];let i=0;
+ for(const s of kids(kid(root,NS.p,'sldIdLst'),NS.p,'sldId')){
+  const rid=s.getAttributeNS(NS.r,'id');const rel=presRels.find(r=>r.id===rid);if(!rel)continue;const sd=pkg.doc(rel.target);if(!sd)continue;i++;
+  const lrel=pkg.rels(rel.target).find(r=>/\/slideLayout$/.test(r.type));const L=lrel?layouts[lrel.target]:null;
+  if(L){L.uses++;L.slides.push(i);L.master.uses++;}
+  slides.push({index:i,num:first+i-1,path:rel.target,doc:sd,hidden:sd.documentElement.getAttribute('show')==='0',layout:L,layoutRel:lrel});
+ }
+ const primary=masters.slice().sort((a,b)=>b.uses-a.uses)[0]||null;
+ const maxNum=first+slides.length+5;
+ for(const S of slides)scanSlide(S,W,H,maxNum);
+ return{pkg,presPath,pres,W,H,first,masters,layouts,slides,primary};
+}
+function inheritedX(S,type){
+ const L=S.layout;if(L){const sp=findPh(L.doc,TYPES[type]||[type]);if(sp&&ownX(sp))return ownX(sp);const ms=findPh(L.master.doc,TYPES[type]||[type]);if(ms&&ownX(ms))return ownX(ms);}
+ return null;
+}
+function scanSlide(S,W,H,maxNum){
+ const tree=spTree(S.doc);const sps=kids(tree,NS.p,'sp');
+ S.ph={sldNum:[],ftr:[],dt:[]};S.titles=[];S.emptyPh=[];S.emptyBox=[];S.manual=[];S.offSlide=[];
+ for(const sp of sps){
+  const ph=phOf(sp);
+  if(ph){const t=phType(ph);if(S.ph[t])S.ph[t].push(sp);if(t==='title'||t==='ctrTitle')S.titles.push(sp);
+   if(t!=='sldNum'&&isEmptyText(sp)&&!hasVisibleFill(sp))S.emptyPh.push({sp,type:t});continue;}
+  const cnv=walk(sp,['p','nvSpPr'],['p','cNvSpPr']);const isTxBox=cnv&&cnv.getAttribute('txBox')==='1';
+  if(isTxBox&&isEmptyText(sp)&&!hasVisibleFill(sp)){S.emptyBox.push(sp);continue;}
+  const txt=textOf(kid(sp,NS.p,'txBody')).trim();if(!txt)continue;
+  const X=ownX(sp);const hasF=slnFields(sp).length>0;
+  const small=X&&X.cx<0.3*W&&X.cy<0.16*H;const cy=X?X.y+X.cy/2:0;const edge=X&&(cy>0.8*H||cy<0.13*H);
+  const pure=txt.match(/^((?:page|slide|p\.|pg\.?|#)?\s*)(\d{1,4})$/i);
+  if(hasF&&pure)S.manual.push({sp,kind:'field',text:txt,prefix:pure[1],convertible:true});
+  else if(!hasF&&small&&edge&&pure&&+pure[2]<=maxNum)S.manual.push({sp,kind:'static',text:txt,prefix:pure[1],shown:+pure[2],convertible:true});
+  else if(small&&edge&&/^(?:page|slide)?\s*\d{1,4}\s*(?:of|\/|\|)\s*\d{1,4}$/i.test(txt))S.manual.push({sp,kind:'nofm',text:txt,convertible:false});
+ }
+ for(const sh of kids(tree).filter(n=>TOPSHAPES.includes(n.localName))){const X=ownX(sh);if(X&&(X.x>=W||X.y>=H||X.x+X.cx<=0||X.y+X.cy<=0))S.offSlide.push(sh);}
+ // text stats
+ S.doubleSpaces=0;for(const t of desc(tree,NS.a,'t')){const m=t.textContent.match(/(\S) {2,}(?=\S)/g);if(m)S.doubleSpaces+=m.length;}
+ S.trailing=[];for(const tb of desc(tree,NS.p,'txBody')){const ps=kids(tb,NS.a,'p');let k=ps.length-1;while(k>0&&textOf(ps[k])===''&&!desc(ps[k],NS.a,'br').length&&!desc(ps[k],NS.a,'fld').length){S.trailing.push(ps[k]);k--;}}
+ S.fontEls=[];S.fontNames=new Set();for(const tag of['latin','ea','cs'])for(const f of desc(tree,NS.a,tag)){const tf=f.getAttribute('typeface')||'';if(RPR_TAGS.includes(f.parentNode.localName)&&tf&&!tf.startsWith('+')){S.fontEls.push(f);S.fontNames.add(tf);}}
+ S.langs=new Set();S.rprs=[];for(const tag of['rPr','endParaRPr'])for(const r of desc(tree,NS.a,tag)){S.rprs.push(r);const l=r.getAttribute('lang');if(l)S.langs.add(l);}
+ S.titleMoved=[];for(const sp of S.titles){const own=ownX(sp);if(!own)continue;let LX=null;if(S.layout){const lt=findPh(S.layout.doc,['title','ctrTitle']);const mt=findPh(S.layout.master.doc,['title']);LX=(lt&&ownX(lt))||(mt&&ownX(mt));}if(LX&&!sameX(own,LX))S.titleMoved.push({sp,X:own,ref:LX});}
+ S.eff={};for(const t of['sldNum','ftr','dt'])S.eff[t]=S.ph[t].map(sp=>ownX(sp)||inheritedX(S,t));
+ S.ftrText=S.ph.ftr.length?textOf(kid(S.ph.ftr[0],NS.p,'txBody')).trim():null;
+}
+function mode(arr,key){const c=new Map();for(const v of arr){const k=key(v);const e=c.get(k);if(e)e.n++;else c.set(k,{v,n:1});}let best=null;for(const e of c.values())if(!best||e.n>best.n)best=e;return best?best.v:null;}
+function computeRefs(m,source){
+ const refs={};
+ for(const t of['sldNum','ftr','dt']){
+  const xs=[];for(const S of m.slides)for(const X of S.eff[t])if(X)xs.push(X);
+  if(t==='sldNum')for(const S of m.slides)for(const mm of S.manual)if(mm.convertible){const X=ownX(mm.sp);if(X)xs.push(X);}
+  const common=mode(xs,xKey);
+  let master=null;if(m.primary){const sp=findPh(m.primary.doc,TYPES[t]);master=sp?ownX(sp):null;}
+  refs[t]=source==='master'?(master||common):(common||master);
+  refs[t+'_common']=common;refs[t+'_master']=master;
+ }
+ const sigs=[];for(const S of m.slides)if(S.ph.sldNum[0])sigs.push(styleSig(S.ph.sldNum[0]));
+ refs.style=sigs.length?mode(sigs,sigKey):null;
+ const ft=m.slides.map(S=>S.ftrText).filter(t=>t);refs.ftrText=ft.length?mode(ft,t=>t):null;
+ return refs;
+}
+
+/* ---------- findings ---------- */
+function findings(m,opts,refs){
+ const out=[];const add=(S,key,text,setting)=>out.push({slide:S?S.index:null,key,text,setting,on:setting?!!opts[setting]:false});
+ const styleKey=refs.style?sigKey(refs.style):null;
+ for(const S of m.slides){
+  const sn=S.ph.sldNum;
+  if(sn.length>1)add(S,'sn_dup',`${sn.length} slide-number boxes`,'snDup');
+  for(const mm of S.manual){
+   if(mm.kind==='static')add(S,'sn_manual',`Hand-made number box "${mm.text}"`+(mm.shown!==S.num?` — wrong, should be ${S.num}`:''),'snManual');
+   else if(mm.kind==='field')add(S,'sn_manual',`Slide-number field in an ordinary text box ("${mm.text}")`,'snManual');
+   else add(S,'sn_review',`"${mm.text}" box — "x of y" style, left as is (check by hand)`,null);
+  }
+  if(!sn.length&&!S.manual.length){const skip=(opts.snSkipFirst&&S.index===1)||(opts.snSkipHidden&&S.hidden);add(S,'sn_missing','No slide number',skip?null:'snAdd');}
+  if(sn[0]){
+   const sp=sn[0];
+   if(!slnFields(sp).length){const t=textOf(kid(sp,NS.p,'txBody')).trim();const d=(t.match(/\d+/)||[])[0];add(S,'sn_static',t?`Typed number "${t}"`+(d&&+d!==S.num?` — wrong, should be ${S.num}`:''):'Slide-number box is empty','snField');}
+   const X=S.eff.sldNum[0];if(refs.sldNum&&X&&!sameX(X,refs.sldNum))add(S,'sn_pos','Slide number out of place','snPos');
+   if(styleKey!==null&&sigKey(styleSig(sp))!==styleKey)add(S,'sn_style',`Slide number styled differently (${sigText(styleSig(sp))})`,'snStyle');
+  }
+  S.ph.ftr.forEach((sp,k)=>{const X=S.eff.ftr[k];if(refs.ftr&&X&&!sameX(X,refs.ftr))add(S,'ftr_pos','Footer out of place','ftrPos');});
+  S.ph.dt.forEach((sp,k)=>{const X=S.eff.dt[k];if(refs.dt&&X&&!sameX(X,refs.dt))add(S,'dt_pos','Date out of place','dtPos');});
+  if(refs.ftrText&&S.ftrText&&S.ftrText!==refs.ftrText)add(S,'ftr_text',`Footer reads "${S.ftrText}"`,'ftrText');
+  if(S.emptyPh.length)add(S,'empty_ph',`${S.emptyPh.length} empty placeholder${S.emptyPh.length>1?'s':''}`,'emptyPh');
+  if(S.emptyBox.length)add(S,'empty_box',`${S.emptyBox.length} empty text box${S.emptyBox.length>1?'es':''}`,'emptyBox');
+  if(S.doubleSpaces)add(S,'dbl',`${S.doubleSpaces} double space${S.doubleSpaces>1?'s':''}`,'doubleSpace');
+  if(S.trailing.length)add(S,'trail',`${S.trailing.length} trailing empty line${S.trailing.length>1?'s':''}`,'trailingPara');
+  if(S.fontEls.length)add(S,'font',`Hard-coded font${S.fontNames.size>1?'s':''}: ${[...S.fontNames].join(', ')}`,'fonts');
+  if(opts.lang){const other=[...S.langs].filter(l=>l!==opts.langValue);if(other.length)add(S,'lang',`Proofing language ${other.join(', ')}`,'lang');}
+  if(S.titleMoved.length)add(S,'title','Title moved from layout position','titlePos');
+  if(S.offSlide.length)add(S,'off',`${S.offSlide.length} object${S.offSlide.length>1?'s':''} off the slide`,'offSlide');
+ }
+ const allLangs=new Set();m.slides.forEach(S=>S.langs.forEach(l=>allLangs.add(l)));
+ if(!opts.lang&&allLangs.size>1)add(null,'lang',`Deck mixes proofing languages: ${[...allLangs].join(', ')}`,'lang');
+ for(const M of m.masters){
+  if(!M.uses)add(null,'master',`Master "${M.name}" is not used by any slide`,'rmMasters');
+  else{const un=M.layouts.filter(L=>!L.uses).length;if(un)add(null,'layout',`Master "${M.name}": ${un} of ${M.layouts.length} layouts unused`,'rmLayouts');}
+ }
+ if(m.masters.filter(M=>M.uses).length>1)add(null,'merge',`${m.masters.filter(M=>M.uses).length} masters are in use`,'mergeMasters');
+ return out;
+}
+
+/* ---------- fixing ---------- */
+async function fixDeck(data,opts,keep){
+ const pkg=await openPkg(data);let m=analyze(pkg);const log=[];
+ const L_=(scope,text)=>log.push({scope,text});
+ // 1. merge masters
+ if(opts.mergeMasters&&m.primary&&m.masters.length>1){
+  const P=m.primary;let changed=0;
+  for(const S of m.slides){
+   if(!S.layout||S.layout.master===P)continue;
+   const nm=S.layout.name.toLowerCase();
+   const T=P.layouts.find(L=>L.name.toLowerCase()===nm)||(S.layout.type&&S.layout.type!=='cust'?P.layouts.find(L=>L.type===S.layout.type):null);
+   if(T){pkg.setRelTarget(S.path,S.layoutRel,T.path);changed++;L_(`Slide ${S.index}`,`Switched from "${S.layout.master.name} › ${S.layout.name}" to main master layout "${T.name}"`);}
+   else L_(`Slide ${S.index}`,`Kept layout "${S.layout.name}" — no layout of that name in the main master`);
+  }
+  if(changed)m=analyze(pkg);
+ }
+ const refs=computeRefs(m,opts.refSource);
+ const styleKey=refs.style?sigKey(refs.style):null;
+ // 2. slides
+ for(const S of m.slides){
+  const d=S.doc,tree=spTree(d),sc=`Slide ${S.index}`;let ch=false;
+  const touch=()=>{ch=true;};
+  // removals first
+  if(opts.emptyPh&&S.emptyPh.length){S.emptyPh.forEach(e=>rm(e.sp));L_(sc,`Deleted ${S.emptyPh.length} empty placeholder${S.emptyPh.length>1?'s':''} (${[...new Set(S.emptyPh.map(e=>e.type))].join(', ')})`);touch();}
+  if(opts.emptyBox&&S.emptyBox.length){S.emptyBox.forEach(rm);L_(sc,`Deleted ${S.emptyBox.length} empty text box${S.emptyBox.length>1?'es':''}`);touch();}
+  if(opts.offSlide&&S.offSlide.length){S.offSlide.forEach(rm);L_(sc,`Deleted ${S.offSlide.length} object${S.offSlide.length>1?'s':''} lying off the slide`);touch();}
+  // slide numbers
+  let sn=S.ph.sldNum.slice();
+  if(opts.snDup&&sn.length>1){sn.slice(1).forEach(rm);L_(sc,`Removed ${sn.length-1} duplicate slide number${sn.length>2?'s':''}`);sn=[sn[0]];touch();}
+  if(opts.snManual){
+   for(const mm of S.manual.filter(x=>x.convertible)){
+    if(sn.length){rm(mm.sp);L_(sc,`Removed hand-made number box "${mm.text}" (slide already has a real slide number)`);}
+    else{const np=createSlideNumber(m,S,refs,mm.prefix||'');tree.insertBefore(np,mm.sp);rm(mm.sp);sn=[np];
+     L_(sc,`Replaced hand-made number box "${mm.text}" with an automatic slide number`+(mm.shown&&mm.shown!==S.num?` (it showed ${mm.shown}; correct is ${S.num})`:''));}
+    touch();
+   }
+  }
+  if(!sn.length&&opts.snAdd&&!S.manual.length&&!(opts.snSkipFirst&&S.index===1)&&!(opts.snSkipHidden&&S.hidden)){const np=createSlideNumber(m,S,refs,'');insertShape(tree,np);sn=[np];L_(sc,'Added an automatic slide number');touch();}
+  if(sn[0]){
+   const sp=sn[0];
+   if(opts.snField&&!slnFields(sp).length){const t=textOf(kid(sp,NS.p,'txBody')).trim();toField(d,sp,S.num);const dd=(t.match(/\d+/)||[])[0];L_(sc,t?`Typed number "${t}" made automatic`+(dd&&+dd!==S.num?` (was wrong; now shows ${S.num})`:''):'Empty slide-number box now shows the slide number');touch();}
+   if(opts.snPos&&refs.sldNum){const X=ownX(sp)||inheritedX(S,'sldNum');if(!X||!sameX(X,refs.sldNum)){setX(d,sp,refs.sldNum);L_(sc,`Moved slide number ${X?'from '+fmtX(X)+' ':''}to ${fmtX(refs.sldNum)}`);touch();}}
+   if(opts.snStyle&&styleKey!==null&&sigKey(styleSig(sp))!==styleKey){const before=sigText(styleSig(sp));applySig(d,sp,refs.style);L_(sc,`Slide-number style changed from ${before} to ${sigText(refs.style)}`);touch();}
+   for(const f of slnFields(sp)){let t=kid(f,NS.a,'t');if(!t){t=d.createElementNS(NS.a,'a:t');f.appendChild(t);}if(t.textContent!==String(S.num)){t.textContent=String(S.num);touch();}}
+  }
+  // footers / dates
+  for(const[t,key,label]of[['ftr','ftrPos','footer'],['dt','dtPos','date']]){
+   if(!opts[key]||!refs[t])continue;
+   for(const sp of S.ph[t]){if(!attached(sp))continue;const X=ownX(sp)||inheritedX(S,t);if(X&&!sameX(X,refs[t])){setX(d,sp,refs[t]);L_(sc,`Moved ${label} from ${fmtX(X)} to ${fmtX(refs[t])}`);touch();}}
+  }
+  if(opts.ftrText&&refs.ftrText&&S.ftrText&&S.ftrText!==refs.ftrText&&attached(S.ph.ftr[0])){setText(d,S.ph.ftr[0],refs.ftrText);L_(sc,`Footer text "${S.ftrText}" → "${refs.ftrText}"`);touch();}
+  if(opts.titlePos)for(const tm of S.titleMoved){if(!attached(tm.sp))continue;rm(xfrmEl(tm.sp));L_(sc,'Title reset to layout position');touch();}
+  // text clean-up
+  if(opts.doubleSpace&&S.doubleSpaces){for(const t of desc(tree,NS.a,'t'))t.textContent=t.textContent.replace(/(\S) {2,}(?=\S)/g,'$1 ');L_(sc,`Collapsed ${S.doubleSpaces} double space${S.doubleSpaces>1?'s':''}`);touch();}
+  if(opts.trailingPara&&S.trailing.length){const n=S.trailing.filter(attached).length;S.trailing.forEach(rm);if(n){L_(sc,`Removed ${n} trailing empty line${n>1?'s':''}`);touch();}}
+  if(opts.fonts&&S.fontEls.length){const live=S.fontEls.filter(attached);live.forEach(rm);if(live.length){L_(sc,`Removed hard-coded font${S.fontNames.size>1?'s':''} (${[...S.fontNames].join(', ')}) — now uses theme fonts`);touch();}}
+  if(opts.lang){let n=0;for(const tag of['rPr','endParaRPr'])for(const r of desc(tree,NS.a,tag)){const l=r.getAttribute('lang');if(l!==opts.langValue){r.setAttribute('lang',opts.langValue);if(l)n++;}}if(n){L_(sc,`Set proofing language to ${opts.langValue} on ${n} text run${n>1?'s':''}`);touch();}}
+  if(ch)pkg.touch(S.path);
+ }
+ // 3. layouts & masters alignment
+ if(opts.alignLayouts){
+  const parts=[];for(const M of m.masters){parts.push({doc:M.doc,path:M.path,label:`Master "${M.name}"`});for(const L of M.layouts)parts.push({doc:L.doc,path:L.path,label:`Layout "${L.name}"`});}
+  for(const P of parts){
+   const moved=[];
+   for(const[t,key,label]of[['sldNum','snPos','slide number'],['ftr','ftrPos','footer'],['dt','dtPos','date']]){
+    if(!opts[key]||!refs[t])continue;const sp=findPh(P.doc,TYPES[t]);if(!sp)continue;const X=ownX(sp);
+    if(X&&!sameX(X,refs[t])){setX(P.doc,sp,refs[t]);moved.push(label);}
+   }
+   if(moved.length){pkg.touch(P.path);L_(P.label,`Moved ${moved.join(', ')} to the reference position`);}
+  }
+ }
+ // 4. remove unused layouts / masters
+ const removed={layouts:0,masters:0};
+ const liveMasters=()=>m.masters.filter(M=>!M._removed);
+ for(const M of m.masters){
+  if(opts.rmMasters&&M.uses===0&&!keep[M.path]&&liveMasters().length>1){
+   rm(M.idEl);pkg.touch(m.presPath);pkg.removeRel(M.rel);M._removed=true;removed.masters++;removed.layouts+=M.layouts.length;
+   L_('Slide masters',`Removed unused master "${M.name}" and its ${M.layouts.length} layout${M.layouts.length!==1?'s':''}`);continue;
+  }
+  if(opts.rmLayouts){
+   let cand=M.layouts.filter(L=>!L.uses&&!keep[L.path]);
+   if(cand.length===M.layouts.length&&cand.length){const k=cand.shift();L_('Slide masters',`Kept layout "${k.name}" so master "${M.name}" still has one`);}
+   if(cand.length){for(const L of cand){rm(L.idEl);pkg.removeRel(L.rel);}pkg.touch(M.path);removed.layouts+=cand.length;
+    L_('Slide masters',`Master "${M.name}": removed ${cand.length} unused layout${cand.length>1?'s':''} (${cand.map(L=>'"'+L.name+'"').join(', ')})`);}
+  }
+ }
+ // 5. garbage-collect unreachable parts
+ const always=['ppt/slideLayouts/','ppt/slideMasters/','ppt/theme/'];
+ const media=['ppt/media/','ppt/embeddings/','ppt/tags/','ppt/charts/','ppt/diagrams/','ppt/ink/','ppt/activeX/','ppt/drawings/'];
+ const dirs=opts.rmMedia?always.concat(media):always;
+ const reach=new Set();const q=[''];
+ while(q.length){const p=q.pop();for(const r of pkg.rels(p)){if(r.external||reach.has(r.target))continue;reach.add(r.target);q.push(r.target);}}
+ const gone=[];
+ for(const p of pkg.parts()){if(/\.rels$/.test(p)||p==='[Content_Types].xml')continue;if(dirs.some(d=>p.startsWith(d))&&!reach.has(p)){gone.push(p);}}
+ let mediaFiles=0;
+ for(const p of gone){pkg.del(p);pkg.del(relsPath(p));if(media.some(d=>p.startsWith(d)))mediaFiles++;}
+ if(gone.length){const ct=pkg.doc('[Content_Types].xml');for(const o of kids(ct.documentElement,NS.ct,'Override'))if(gone.includes((o.getAttribute('PartName')||'').replace(/^\//,'')))rm(o);pkg.touch('[Content_Types].xml');}
+ if(mediaFiles)L_('Package',`Deleted ${mediaFiles} orphaned picture/media/embedded file${mediaFiles>1?'s':''}`);
+ const out=await pkg.build(typeof window==='undefined'?'nodebuffer':'blob');
+ return{out,log,refs,removed,deletedParts:gone};
+}
+function setText(doc,sp,text){const tb=kid(sp,NS.p,'txBody');const ps=kids(tb,NS.a,'p');const p=ps[0];ps.slice(1).forEach(rm);const runs=kids(p).filter(c=>['r','fld','br'].includes(c.localName));const rpr=(runs.find(r=>r.localName==='r')&&kid(runs.find(r=>r.localName==='r'),NS.a,'rPr'))||null;runs.forEach(rm);p.insertBefore(makeRun(doc,rpr,text),kid(p,NS.a,'endParaRPr'));}
+function createSlideNumber(m,S,refs,prefix){
+ const d=S.doc;const id=maxShapeId(d)+1;let sp;
+ const lph=S.layout?findPh(S.layout.doc,['sldNum']):null;
+ const mph=S.layout?findPh(S.layout.master.doc,['sldNum']):(m.primary?findPh(m.primary.doc,['sldNum']):null);
+ if(lph){
+  const idx=phOf(lph).getAttribute('idx')||'12';
+  const xml=`<p:sp xmlns:p="${NS.p}" xmlns:a="${NS.a}"><p:nvSpPr><p:cNvPr id="${id}" name="Slide Number Placeholder ${id}"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr><p:ph type="sldNum" sz="quarter" idx="${idx}"/></p:nvPr></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/><a:lstStyle/><a:p>${prefix?`<a:r><a:rPr lang="en-US"/><a:t>${xesc(prefix)}</a:t></a:r>`:''}<a:fld id="${guid()}" type="slidenum"><a:rPr lang="en-US"/><a:t>${S.num}</a:t></a:fld><a:endParaRPr lang="en-US"/></a:p></p:txBody></p:sp>`;
+  sp=d.importNode(new DOMParser().parseFromString(xml,'application/xml').documentElement,true);
+ }else if(mph){
+  sp=d.importNode(mph,true);const c=walk(sp,['p','nvSpPr'],['p','cNvPr']);c.setAttribute('id',String(id));c.setAttribute('name','Slide Number Placeholder '+id);
+  if(!slnFields(sp).length)toField(d,sp,S.num);
+  for(const f of slnFields(sp)){const t=kid(f,NS.a,'t');if(t)t.textContent=String(S.num);if(prefix)f.parentNode.insertBefore(makeRun(d,kid(f,NS.a,'rPr'),prefix),f);}
+ }else{
+  const xml=`<p:sp xmlns:p="${NS.p}" xmlns:a="${NS.a}"><p:nvSpPr><p:cNvPr id="${id}" name="Slide Number ${id}"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr><p:txBody><a:bodyPr wrap="none"/><a:lstStyle/><a:p><a:pPr algn="r"/>${prefix?`<a:r><a:rPr lang="en-US" sz="1200"/><a:t>${xesc(prefix)}</a:t></a:r>`:''}<a:fld id="${guid()}" type="slidenum"><a:rPr lang="en-US" sz="1200"/><a:t>${S.num}</a:t></a:fld></a:p></p:txBody></p:sp>`;
+  sp=d.importNode(new DOMParser().parseFromString(xml,'application/xml').documentElement,true);
+ }
+ const X=refs.sldNum||{x:m.W*0.86,y:m.H*0.92,cx:m.W*0.1,cy:m.H*0.055};setX(d,sp,X);
+ return sp;
+}
+/*CORE-END*/
+
+/* ================= UI ================= */
+let settings=defaultSettings();
+try{const s=JSON.parse(localStorage.getItem('slideTidySettings')||'null');if(s)settings=Object.assign(defaultSettings(),s);}catch(e){}
+function saveSettings(){try{localStorage.setItem('slideTidySettings',JSON.stringify(settings));}catch(e){}}
+let current=null; // {name,data,model,refs,keep}
+const $=id=>document.getElementById(id);
+const fmtSize=b=>b<1048576?(b/1024).toFixed(0)+' KB':(b/1048576).toFixed(1)+' MB';
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+function showTab(t){$('viewFix').classList.toggle('hidden',t!=='fix');$('viewSettings').classList.toggle('hidden',t!=='settings');$('tabFix').classList.toggle('active',t==='fix');$('tabSettings').classList.toggle('active',t==='settings');if(t==='fix'&&current)renderAnalysis();}
+$('tabFix').onclick=()=>showTab('fix');$('tabSettings').onclick=()=>showTab('settings');
+
+function updateCount(){let on=0,all=0;for(const g of SETTINGS)for(const it of g.items){if(it.type==='radio'||it.sub)continue;all++;if(settings[it.key])on++;}$('setCount').textContent=`${on}/${all} on`;}
+function renderSettings(){
+ let h=`<div class="panel"><div class="row" style="justify-content:space-between"><div><h2 style="margin:0">Which fixes to apply</h2><span class="muted">Your choices are remembered in this browser. Detected problems for switched-off fixes are still reported, in grey.</span></div><div class="row"><button class="btn ghost" id="allOn">All on</button><button class="btn ghost" id="resetDef">Defaults</button></div></div></div>`;
+ for(const g of SETTINGS){
+  h+=`<div class="panel group"><h2>${g.group}</h2>`;
+  for(const it of g.items){
+   if(it.type==='radio'){h+=`<div class="setting"><div class="txt"><b>${it.label}</b><small>${it.desc}</small><div class="radio">${it.options.map(([v,l])=>`<label><input type="radio" name="${it.key}" value="${v}" ${settings[it.key]===v?'checked':''}> ${l}</label>`).join('')}</div></div></div>`;continue;}
+   const dis=it.sub&&!settings[it.sub];
+   h+=`<div class="setting${it.sub?' sub':''}"><label class="switch"><input type="checkbox" data-key="${it.key}" ${settings[it.key]?'checked':''} ${dis?'disabled':''}><span></span></label><div class="txt"><b>${it.label}</b>${it.desc?`<small>${it.desc}</small>`:''}${it.extra==='langValue'?`<div style="margin-top:6px"><select id="langSel">${LANGS.map(l=>`<option ${l===settings.langValue?'selected':''}>${l}</option>`).join('')}</select></div>`:''}</div></div>`;
+  }
+  h+='</div>';
+ }
+ $('viewSettings').innerHTML=h;
+ $('viewSettings').querySelectorAll('input[type=checkbox]').forEach(cb=>cb.onchange=()=>{settings[cb.dataset.key]=cb.checked;saveSettings();renderSettings();updateCount();});
+ $('viewSettings').querySelectorAll('input[type=radio]').forEach(r=>r.onchange=()=>{settings[r.name]=r.value;saveSettings();});
+ const ls=$('langSel');if(ls)ls.onchange=()=>{settings.langValue=ls.value;saveSettings();};
+ $('resetDef').onclick=()=>{settings=defaultSettings();saveSettings();renderSettings();updateCount();};
+ $('allOn').onclick=()=>{for(const g of SETTINGS)for(const it of g.items)if(it.type!=='radio')settings[it.key]=true;saveSettings();renderSettings();updateCount();};
+}
+
+const drop=$('drop');
+['dragenter','dragover'].forEach(e=>drop.addEventListener(e,ev=>{ev.preventDefault();drop.classList.add('hover');}));
+['dragleave','drop'].forEach(e=>drop.addEventListener(e,ev=>{ev.preventDefault();drop.classList.remove('hover');}));
+drop.addEventListener('drop',ev=>{const f=ev.dataTransfer.files[0];if(f)loadFile(f);});
+$('file').onchange=e=>{const f=e.target.files[0];if(f)loadFile(f);e.target.value='';};
+
+async function loadFile(f){
+ $('result').classList.add('hidden');$('analysis').classList.remove('hidden');$('analysis').innerHTML='<div class="panel">Reading '+esc(f.name)+'…</div>';
+ try{
+  const data=await f.arrayBuffer();const pkg=await openPkg(data);const model=analyze(pkg);
+  current={name:f.name,size:f.size,data,model,keep:{}};drop.classList.add('hidden');renderAnalysis();
+ }catch(e){console.error(e);$('analysis').innerHTML=`<div class="panel banner warn"><b>Couldn't read that file.</b> ${esc(e.message||e)}</div>`;}
+}
+const KEYLABEL={sn_dup:'Duplicate numbers',sn_manual:'Hand-made numbers',sn_review:'Needs a look',sn_missing:'No slide number',sn_static:'Typed numbers',sn_pos:'Numbers out of place',sn_style:'Number style differs',ftr_pos:'Footers out of place',dt_pos:'Dates out of place',ftr_text:'Footer text differs',empty_ph:'Empty placeholders',empty_box:'Empty text boxes',dbl:'Double spaces',trail:'Trailing empty lines',font:'Hard-coded fonts',lang:'Other proofing language',title:'Moved titles',off:'Objects off slide',master:'Unused masters',layout:'Unused layouts',merge:'Several masters in use'};
+
+function slideSvg(m,S,refs){
+ const w=96,h=Math.round(96*m.H/m.W),k=w/m.W;const r=(X,cls)=>X?`<rect x="${X.x*k}" y="${X.y*k}" width="${Math.max(2,X.cx*k)}" height="${Math.max(2,X.cy*k)}" ${cls}/>`:'';
+ let s=`<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" style="display:block"><rect x=".5" y=".5" width="${w-1}" height="${h-1}" fill="var(--bg)" stroke="var(--line)"/>`;
+ if(refs.sldNum)s+=r(refs.sldNum,'fill="none" stroke="var(--ok)" stroke-dasharray="2 1.5"');
+ for(const X of S.eff.sldNum){const ok=X&&sameX(X,refs.sldNum);s+=r(X,`fill="${ok?'var(--ok)':'var(--warn)'}" opacity=".85"`);}
+ for(const mm of S.manual){const X=ownX(mm.sp);s+=r(X,'fill="var(--warn)" opacity=".5"');}
+ return s+'</svg>';
+}
+function renderAnalysis(){
+ const{model:m}=current;const refs=computeRefs(m,settings.refSource);const F=findings(m,settings,refs);current.refs=refs;
+ const unusedL=Object.values(m.layouts).filter(L=>!L.uses).length;
+ let h=`<div class="panel"><div class="row" style="justify-content:space-between"><h2 style="margin:0">${esc(current.name)}</h2><label class="btn ghost" for="file" style="cursor:pointer">Choose another file</label></div>
+ <div class="stats" style="margin-top:12px">
+  <div class="stat"><b>${m.slides.length}</b><span>slides${m.slides.filter(S=>S.hidden).length?` (${m.slides.filter(S=>S.hidden).length} hidden)`:''}</span></div>
+  <div class="stat"><b>${m.slides.filter(S=>S.ph.sldNum.length).length}</b><span>with a real slide number</span></div>
+  <div class="stat"><b>${m.masters.length}</b><span>slide master${m.masters.length!==1?'s':''}</span></div>
+  <div class="stat"><b>${Object.keys(m.layouts).length}</b><span>layouts (${unusedL} unused)</span></div>
+  <div class="stat"><b>${fmtSize(current.size)}</b><span>file size</span></div>
+ </div></div>`;
+ // summary chips
+ const groups={};for(const f of F){const g=groups[f.key]||(groups[f.key]={n:0,on:f.on,setting:f.setting});g.n++;}
+ const onN=F.filter(f=>f.on).length;
+ h+=`<div class="panel"><h2>What was found</h2>`;
+ if(!F.length)h+=`<div class="chips"><span class="chip ok">Nothing to fix — this deck is tidy</span></div>`;
+ else h+=`<div class="chips">${Object.entries(groups).map(([k,g])=>`<span class="chip ${g.setting?(g.on?'':'off'):'info'}" title="${g.setting?(g.on?'Will be fixed':'Fix switched off in Settings'):'Report only'}">${KEYLABEL[k]||k} · ${g.n}</span>`).join('')}</div>
+  <p class="muted" style="margin:10px 0 0;font-size:13px">Orange = will be fixed · grey = detected but the fix is switched off in <a href="#" id="goSet">Settings</a> or report-only.</p>`;
+ h+=`<h3>Reference position</h3><p style="margin:0">Slide number: <b>${fmtX(refs.sldNum)}</b>${refs.sldNum_master&&refs.sldNum_common&&!sameX(refs.sldNum_master,refs.sldNum_common)?` <span class="muted">(${settings.refSource==='master'?'master':'most common'}; the ${settings.refSource==='master'?'most common':'master'} position is ${fmtX(settings.refSource==='master'?refs.sldNum_common:refs.sldNum_master)})</span>`:''}${refs.ftr?`<br>Footer: <b>${fmtX(refs.ftr)}</b>`:''}${refs.dt?`<br>Date: <b>${fmtX(refs.dt)}</b>`:''}<br><span class="muted" style="font-size:13px">Measured from the top-left corner of the slide (left, top, then width × height).</span></p></div>`;
+ // per-slide
+ const bySlide={};for(const f of F)if(f.slide)(bySlide[f.slide]=bySlide[f.slide]||[]).push(f);
+ const rows=m.slides.filter(S=>bySlide[S.index]);
+ if(rows.length){
+  h+=`<div class="panel"><h2>Slide by slide <span class="muted" style="font-weight:400">(${rows.length} of ${m.slides.length} slides have something)</span></h2>
+  <div class="legend"><span><i style="background:var(--ok)"></i>slide number in place</span><span><i style="background:var(--warn)"></i>out of place / hand-made</span><span><i style="border:1px dashed var(--ok)"></i>reference position</span></div>
+  <div class="scroll"><table><thead><tr><th>#</th><th>Preview</th><th>Layout</th><th>Issues</th></tr></thead><tbody>`;
+  for(const S of rows)h+=`<tr><td class="n">${S.index}${S.hidden?'<br><span class="tag">hidden</span>':''}</td><td class="pic">${slideSvg(m,S,refs)}</td><td>${S.layout?esc(S.layout.name)+(m.masters.length>1?`<br><span class="muted" style="font-size:12.5px">${esc(S.layout.master.name)}</span>`:''):'—'}</td><td><div class="chips">${bySlide[S.index].map(f=>`<span class="chip ${f.setting?(f.on?'':'off'):'info'}">${esc(f.text)}</span>`).join('')}</div></td></tr>`;
+  h+=`</tbody></table></div></div>`;
+ }
+ // masters/layouts
+ h+=`<div class="panel"><h2>Slide masters &amp; layouts</h2><p class="muted" style="margin-top:0">Ticked items will be removed${settings.rmLayouts||settings.rmMasters?'':' (removal is switched off in Settings)'}. Untick anything you want to keep.</p><div class="scroll"><table><thead><tr><th>Remove</th><th>Name</th><th>Used by</th></tr></thead><tbody>`;
+ for(const M of m.masters){
+  const mRem=settings.rmMasters&&!M.uses&&m.masters.length>1;
+  h+=`<tr style="background:var(--bg)"><td>${mRem?`<input type="checkbox" data-keep="${esc(M.path)}" ${current.keep[M.path]?'':'checked'}>`:''}</td><td><b>Master: ${esc(M.name)}</b></td><td>${M.uses?M.uses+' slide'+(M.uses>1?'s':''):'<span class="muted">nothing</span>'}</td></tr>`;
+  for(const L of M.layouts){const rem=settings.rmLayouts&&!L.uses&&!mRem;h+=`<tr><td>${rem?`<input type="checkbox" data-keep="${esc(L.path)}" ${current.keep[L.path]?'':'checked'}>`:''}</td><td style="padding-left:22px">${esc(L.name)}</td><td>${L.uses?`slide${L.uses>1?'s':''} ${compact(L.slides)}`:'<span class="muted">nothing</span>'}</td></tr>`;}
+ }
+ h+=`</tbody></table></div></div>`;
+ h+=`<div class="panel row" style="justify-content:space-between"><span>${onN} item${onN!==1?'s':''} will be fixed with the current settings.</span><button class="btn" id="go">Apply fixes</button></div>`;
+ $('analysis').innerHTML=h;
+ const gs=$('goSet');if(gs)gs.onclick=e=>{e.preventDefault();showTab('settings');};
+ $('analysis').querySelectorAll('input[data-keep]').forEach(cb=>cb.onchange=()=>{current.keep[cb.dataset.keep]=!cb.checked;});
+ $('go').onclick=runFix;
+}
+function compact(a){const o=[];for(let i=0;i<a.length;){let j=i;while(j+1<a.length&&a[j+1]===a[j]+1)j++;o.push(j>i?`${a[i]}–${a[j]}`:`${a[i]}`);i=j+1;}return o.join(', ');}
+
+async function runFix(){
+ const btn=$('go');btn.disabled=true;btn.textContent='Working…';
+ try{
+  const r=await fixDeck(current.data,settings,current.keep);
+  // verify
+  const pkg2=await openPkg(await r.out.arrayBuffer());const m2=analyze(pkg2);const F2=findings(m2,settings,r.refs).filter(f=>f.on);
+  const name=current.name.replace(/(\.pptx|\.pptm)$/i,'')+'_tidy'+(/\.pptm$/i.test(current.name)?'.pptm':'.pptx');
+  const url=URL.createObjectURL(r.out);
+  const groups={};for(const e of r.log)(groups[e.scope]=groups[e.scope]||[]).push(e.text);
+  const slideScopes=Object.keys(groups).filter(k=>k.startsWith('Slide ')&&k!=='Slide masters').length;
+  let h=`<div class="panel"><h2>Done</h2>
+  <div class="stats"><div class="stat"><b>${r.log.length}</b><span>changes made</span></div><div class="stat"><b>${slideScopes}</b><span>slides touched</span></div><div class="stat"><b>${r.removed.layouts}</b><span>layouts removed</span></div><div class="stat"><b>${r.removed.masters}</b><span>masters removed</span></div><div class="stat"><b>${fmtSize(r.out.size)}</b><span>new size (was ${fmtSize(current.size)})</span></div></div>
+  <div class="banner ${F2.length?'warn':''}" style="margin-top:14px">${F2.length?`<b>Re-check of the fixed file:</b> ${F2.length} item${F2.length>1?'s':''} could not be fixed automatically — ${F2.slice(0,6).map(f=>(f.slide?'slide '+f.slide+': ':'')+esc(f.text)).join('; ')}${F2.length>6?'…':''}`:'<b>Re-check of the fixed file:</b> no remaining issues for the fixes you switched on.'}</div>
+  <div class="row"><button class="btn" id="dl">Download ${esc(name)}</button><span class="muted" style="font-size:13px" id="dlNote">Open it in PowerPoint and flip through once — automatic fixes can't judge intent.</span></div></div>`;
+  if(r.log.length){
+   h+=`<div class="panel log"><h2>Change log</h2>`;
+   const order=Object.keys(groups).sort((a,b)=>{const na=+(a.match(/^Slide (\d+)/)||[])[1]||1e9,nb=+(b.match(/^Slide (\d+)/)||[])[1]||1e9;return na-nb||a.localeCompare(b);});
+   for(const k of order)h+=`<details ${order.length<=8?'open':''}><summary>${esc(k)} <span class="muted" style="font-weight:400">· ${groups[k].length}</span></summary><ul>${groups[k].map(t=>`<li>${esc(t)}</li>`).join('')}</ul></details>`;
+   h+=`</div>`;
+  }
+  $('result').innerHTML=h;$('result').classList.remove('hidden');$('result').scrollIntoView({behavior:'smooth'});
+  $('dl').onclick=async()=>{
+   const note=$('dlNote');
+   const dlNs=await dlReady;
+   if(dlNs){try{await dlNs.save({filename:name,data:r.out});note.textContent='Saved.';}catch(e){note.textContent=e&&e.code==='declined'?'Download cancelled.':e&&e.code==='rejected_extension'?'This viewer can only save .pptx files — macro-enabled (.pptm) decks need to be fixed in a local copy of this page.':'Could not save the file here ('+(e&&e.code||'error')+').';}}
+   else{const a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();}
+  };
+ }catch(e){console.error(e);$('result').innerHTML=`<div class="panel banner warn"><b>Something went wrong while fixing:</b> ${esc(e.message||e)}</div>`;$('result').classList.remove('hidden');}
+ btn.disabled=false;btn.textContent='Apply fixes';
+}
+renderSettings();updateCount();
+const dlReady=(window.claude&&window.claude.use)?window.claude.use('downloads').catch(()=>null):Promise.resolve(null);
+</script>
+</body>
+</html>
