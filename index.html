@@ -45,6 +45,13 @@ th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertic
 th{font-weight:600;color:var(--muted);font-size:12.5px;text-transform:uppercase;letter-spacing:.03em}
 td.n{width:52px;font-variant-numeric:tabular-nums;color:var(--muted)}
 td.pic{width:256px}.thumb,.sl{border-radius:4px;box-shadow:0 0 0 1px var(--line);background:#fff}.clickable{cursor:zoom-in}
+.chip.act{cursor:pointer;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;border:0;font:inherit;font-size:12.5px;transition:filter .1s}
+.chip.act:hover{filter:brightness(.95)}.chip.act:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.chip.ovr{box-shadow:inset 0 0 0 1.5px currentColor}
+#fmenu{position:fixed;z-index:80;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.18);padding:6px;min-width:230px}
+#fmenu .mh{font-size:12px;color:var(--muted);padding:6px 10px 4px;max-width:280px}
+#fmenu button{display:block;width:100%;text-align:left;font:inherit;font-size:14px;padding:9px 10px;border:0;border-radius:6px;background:none;color:var(--ink);cursor:pointer}
+#fmenu button:hover,#fmenu button:focus{background:var(--accent-2);outline:0}
 #viewer{position:fixed;inset:0;background:rgba(15,17,20,.72);z-index:50;overflow:auto;padding:18px}
 .vbox{background:var(--panel);border-radius:12px;max-width:1540px;margin:0 auto;padding:14px 16px 18px}
 .vhead{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
@@ -365,10 +372,14 @@ function computeRefs(m,source){
 }
 
 /* ---------- findings ---------- */
-function findings(m,opts,refs){
- const out=[];const add=(S,key,text,setting)=>out.push({slide:S?S.index:null,key,text,setting,on:setting?!!opts[setting]:false});
+function ovOf(ov,S){return(ov&&S&&ov[S.index])||null;}
+function effOpts(opts,ov,S){const o=ovOf(ov,S);return o?Object.assign({},opts,o):opts;}
+function findings(m,opts0,refs,ov){
+ const out=[];let opts=opts0;
+ const add=(S,key,text,setting,onv)=>{const O=S?effOpts(opts0,ov,S):opts0;const o=ovOf(ov,S);out.push({slide:S?S.index:null,key,text,setting,on:onv!==undefined?onv:(setting?!!O[setting]:false),ov:!!(o&&setting&&setting in o)});};
  const styleKey=refs.style?sigKey(refs.style):null;
  for(const S of m.slides){
+  const opts=effOpts(opts0,ov,S);
   const sn=S.ph.sldNum;
   if(sn.length>1)add(S,'sn_dup',`${sn.length} slide-number boxes`,'snDup');
   for(const mm of S.manual){
@@ -376,7 +387,7 @@ function findings(m,opts,refs){
    else if(mm.kind==='field')add(S,'sn_manual',`Slide-number field in an ordinary text box ("${mm.text}")`,'snManual');
    else add(S,'sn_review',`"${mm.text}" box — "x of y" style, left as is (check by hand)`,null);
   }
-  if(!sn.length&&!S.manual.length){const skip=(opts.snSkipFirst&&S.index===1)||(opts.snSkipHidden&&S.hidden);add(S,'sn_missing','No slide number',skip?null:'snAdd');}
+  if(!sn.length&&!S.manual.length){const skip=(opts.snSkipFirst&&S.index===1)||(opts.snSkipHidden&&S.hidden);const forced=!!(ovOf(ov,S)&&'snAdd' in ovOf(ov,S));add(S,'sn_missing','No slide number','snAdd',!!opts.snAdd&&(forced||!skip));}
   if(sn[0]){
    const sp=sn[0];
    if(!slnFields(sp).length){const t=textOf(kid(sp,NS.p,'txBody')).trim();const d=(t.match(/\d+/)||[])[0];add(S,'sn_static',t?`Typed number "${t}"`+(d&&+d!==S.num?` — wrong, should be ${S.num}`:''):'Slide-number box is empty','snField');}
@@ -392,12 +403,10 @@ function findings(m,opts,refs){
   if(S.doubleSpaces)add(S,'dbl',`${S.doubleSpaces} double space${S.doubleSpaces>1?'s':''}`,'doubleSpace');
   if(S.trailing.length)add(S,'trail',`${S.trailing.length} trailing empty line${S.trailing.length>1?'s':''}`,'trailingPara');
   if(S.fontEls.length)add(S,'font',`Hard-coded font${S.fontNames.size>1?'s':''}: ${[...S.fontNames].join(', ')}`,'fonts');
-  if(opts.lang){const other=[...S.langs].filter(l=>l!==opts.langValue);if(other.length)add(S,'lang',`Proofing language ${other.join(', ')}`,'lang');}
+  {const other=[...S.langs].filter(l=>l!==opts0.langValue);if(other.length)add(S,'lang',`Proofing language ${other.join(', ')} (not ${opts0.langValue})`,'lang');}
   if(S.titleMoved.length)add(S,'title','Title moved from layout position','titlePos');
   if(S.offSlide.length)add(S,'off',`${S.offSlide.length} object${S.offSlide.length>1?'s':''} off the slide`,'offSlide');
  }
- const allLangs=new Set();m.slides.forEach(S=>S.langs.forEach(l=>allLangs.add(l)));
- if(!opts.lang&&allLangs.size>1)add(null,'lang',`Deck mixes proofing languages: ${[...allLangs].join(', ')}`,'lang');
  for(const M of m.masters){
   if(!M.uses)add(null,'master',`Master "${M.name}" is not used by any slide`,'rmMasters');
   else{const un=M.layouts.filter(L=>!L.uses).length;if(un)add(null,'layout',`Master "${M.name}": ${un} of ${M.layouts.length} layouts unused`,'rmLayouts');}
@@ -407,7 +416,8 @@ function findings(m,opts,refs){
 }
 
 /* ---------- fixing ---------- */
-async function fixDeck(data,opts,keep){
+async function fixDeck(data,opts0,keep,ov){
+ const opts=opts0;
  const pkg=await openPkg(data);let m=analyze(pkg);const log=[];
  const L_=(scope,text)=>log.push({scope,text});
  // 1. merge masters
@@ -427,6 +437,7 @@ async function fixDeck(data,opts,keep){
  // 2. slides
  let frontQuiet=0;
  for(const S of m.slides){
+  const opts=effOpts(opts0,ov,S);const forcedAdd=!!(ovOf(ov,S)&&'snAdd' in ovOf(ov,S));
   const d=S.doc,tree=spTree(d),sc=`Slide ${S.index}`;let ch=false;
   const touch=()=>{ch=true;};
   // removals first
@@ -444,7 +455,7 @@ async function fixDeck(data,opts,keep){
     touch();
    }
   }
-  if(!sn.length&&opts.snAdd&&!S.manual.length&&!(opts.snSkipFirst&&S.index===1)&&!(opts.snSkipHidden&&S.hidden)){const np=createSlideNumber(m,S,refs,'');insertShape(tree,np);sn=[np];L_(sc,'Added an automatic slide number');touch();}
+  if(!sn.length&&opts.snAdd&&!S.manual.length&&(forcedAdd||(!(opts.snSkipFirst&&S.index===1)&&!(opts.snSkipHidden&&S.hidden)))){const np=createSlideNumber(m,S,refs,'');insertShape(tree,np);sn=[np];L_(sc,'Added an automatic slide number');touch();}
   if(sn[0]){
    const sp=sn[0];
    if(opts.snField&&!slnFields(sp).length){const t=textOf(kid(sp,NS.p,'txBody')).trim();toField(d,sp,S.num);const dd=(t.match(/\d+/)||[])[0];L_(sc,t?`Typed number "${t}" made automatic`+(dd&&+dd!==S.num?` (was wrong; now shows ${S.num})`:''):'Empty slide-number box now shows the slide number');touch();}
@@ -574,7 +585,7 @@ async function loadFile(f){
  $('result').classList.add('hidden');$('analysis').classList.remove('hidden');$('analysis').innerHTML='<div class="panel">Reading '+esc(f.name)+'…</div>';
  try{
   const data=await f.arrayBuffer();const pkg=await openPkg(data);const model=analyze(pkg);
-  current={name:f.name,size:f.size,data,model,keep:{},onlyIssues:false,render:new Render(pkg,model)};drop.classList.add('hidden');renderAnalysis();
+  current={name:f.name,size:f.size,data,model,keep:{},ov:{},onlyIssues:false,render:new Render(pkg,model)};drop.classList.add('hidden');renderAnalysis();
  }catch(e){console.error(e);$('analysis').innerHTML=`<div class="panel banner warn"><b>Couldn't read that file.</b> ${esc(e.message||e)}</div>`;}
 }
 const KEYLABEL={sn_front:'Numbers behind objects',sn_dup:'Duplicate numbers',sn_manual:'Hand-made numbers',sn_review:'Needs a look',sn_missing:'No slide number',sn_static:'Typed numbers',sn_pos:'Numbers out of place',sn_style:'Number style differs',ftr_pos:'Footers out of place',dt_pos:'Dates out of place',ftr_text:'Footer text differs',empty_ph:'Empty placeholders',empty_box:'Empty text boxes',dbl:'Double spaces',trail:'Trailing empty lines',font:'Hard-coded fonts',lang:'Other proofing language',title:'Moved titles',off:'Objects off slide',master:'Unused masters',layout:'Unused layouts',merge:'Several masters in use'};
@@ -774,16 +785,20 @@ function drawViewer(){
  const avail=Math.max(280,body.clientWidth||Math.min(window.innerWidth-80,1500));const two=!!A&&avail>=760;const w=Math.floor(two?(avail-20)/2:avail);
  const col=(label,rd,s)=>{const c=document.createElement('div');c.className='vcol';const h=document.createElement('div');h.className='vlabel';h.textContent=label;c.appendChild(h);c.appendChild(rd.slide(s,w,{mark:viewer.mark,refs:current.refs}));body.appendChild(c);};
  col(A?'Before':'Current',current.render,S);if(A)col('After',current.after.render,A);
+ drawInfo();
+}
+function drawInfo(){
+ const i=viewer.idx;
  const iss=(current.F||[]).filter(f=>f.slide===i),chg=(current.log||[]).filter(e=>e.scope===`Slide ${i}`);
  let h='';
- if(iss.length)h+=`<div><b>Found</b><div class="chips" style="margin-top:6px">${iss.map(f=>`<span class="chip ${f.setting?(f.on?'':'off'):'info'}">${esc(f.text)}</span>`).join('')}</div></div>`;
+ if(iss.length)h+=`<div><b>Found</b> <span class="muted" style="font-size:12.5px">— click to fix/ignore on this slide; double-click or right-click for all slides</span><div class="chips" style="margin-top:6px">${rowChips(iss)}</div></div>`;
  if(chg.length)h+=`<div><b>Changed</b><ul style="margin:6px 0 0 18px;padding:0">${chg.map(e=>`<li>${esc(e.text)}</li>`).join('')}</ul></div>`;
  if(!h)h='<span class="muted">Nothing found on this slide.</span>';
  $('vInfo').innerHTML=h;
 }
 
 function renderAnalysis(){
- const{model:m}=current;const refs=computeRefs(m,settings.refSource);const F=findings(m,settings,refs);current.refs=refs;current.F=F;if(!current.render)current.render=new Render(m.pkg,m);
+ const{model:m}=current;const refs=computeRefs(m,settings.refSource);current.ov=current.ov||{};const F=findings(m,settings,refs,current.ov);current.refs=refs;current.F=F;if(!current.render)current.render=new Render(m.pkg,m);
  const unusedL=Object.values(m.layouts).filter(L=>!L.uses).length;
  let h=`<div class="panel"><div class="row" style="justify-content:space-between"><h2 style="margin:0">${esc(current.name)}</h2><label class="btn ghost" for="file" style="cursor:pointer">Choose another file</label></div>
  <div class="stats" style="margin-top:12px">
@@ -794,12 +809,9 @@ function renderAnalysis(){
   <div class="stat"><b>${fmtSize(current.size)}</b><span>file size</span></div>
  </div></div>`;
  // summary chips
- const groups={};for(const f of F){const g=groups[f.key]||(groups[f.key]={n:0,on:f.on,setting:f.setting});g.n++;}
  const onN=F.filter(f=>f.on).length;
- h+=`<div class="panel"><h2>What was found</h2>`;
- if(!F.length)h+=`<div class="chips"><span class="chip ok">Nothing to fix — this deck is tidy</span></div>`;
- else h+=`<div class="chips">${Object.entries(groups).map(([k,g])=>`<span class="chip ${g.setting?(g.on?'':'off'):'info'}" title="${g.setting?(g.on?'Will be fixed':'Fix switched off in Settings'):'Report only'}">${KEYLABEL[k]||k} · ${g.n}</span>`).join('')}</div>
-  <p class="muted" style="margin:10px 0 0;font-size:13px">Orange = will be fixed · grey = detected but the fix is switched off in <a href="#" id="goSet">Settings</a> or report-only.</p>`;
+ h+=`<div class="panel"><h2>What was found</h2><div id="sumChips">${sumHtml(F)}</div>
+  <p class="muted" style="margin:10px 0 0;font-size:13px"><b>Orange ✓</b> = will be fixed · <b>grey ✕</b> = will be left alone · plain grey = report only. Click a summary chip to switch that fix on or off for <i>every</i> slide (same as <a href="#" id="goSet">Settings</a>).</p>`;
  h+=`<h3>Reference position</h3><p style="margin:0">Slide number: <b>${fmtX(refs.sldNum)}</b>${refs.sldNum_master&&refs.sldNum_common&&!sameX(refs.sldNum_master,refs.sldNum_common)?` <span class="muted">(${settings.refSource==='master'?'master':'most common'}; the ${settings.refSource==='master'?'most common':'master'} position is ${fmtX(settings.refSource==='master'?refs.sldNum_common:refs.sldNum_master)})</span>`:''}${refs.ftr?`<br>Footer: <b>${fmtX(refs.ftr)}</b>`:''}${refs.dt?`<br>Date: <b>${fmtX(refs.dt)}</b>`:''}<br><span class="muted" style="font-size:13px">Measured from the top-left corner of the slide (left, top, then width × height).</span></p></div>`;
  // per-slide
  const bySlide={};for(const f of F)if(f.slide)(bySlide[f.slide]=bySlide[f.slide]||[]).push(f);
@@ -807,9 +819,10 @@ function renderAnalysis(){
  const rows=current.onlyIssues?m.slides.filter(S=>bySlide[S.index]):m.slides;
  h+=`<div class="panel"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Slide by slide <span class="muted" style="font-weight:400">(${withIssues} of ${m.slides.length} slides have something)</span></h2>
   <div class="row" style="gap:16px"><label><input type="checkbox" id="onlyIss" ${current.onlyIssues?'checked':''}> Only slides with issues</label><label><input type="checkbox" class="markT" ${viewer.mark?'checked':''}> Highlight slide numbers</label></div></div>
+  <div class="banner" style="margin:10px 0 8px;font-size:14px">Click a finding to <b>fix</b> or <b>ignore</b> it on that slide only. <b>Double-click</b>, <b>right-click</b> or <b>press and hold</b> it to choose for all slides. A ringed chip has been changed from the default.</div>
   <div class="legend"><span><i style="border:2px solid #2f7a4f;background:rgba(47,122,79,.12)"></i>slide number in place</span><span><i style="border:2px solid #d0611f;background:rgba(208,97,31,.15)"></i>out of place / hand-made</span><span><i style="border:1px dashed #2f7a4f"></i>reference position</span><span>Click a slide to enlarge.</span></div>
   <div class="scroll" style="max-height:760px"><table><thead><tr><th>#</th><th>Preview</th><th>Issues</th></tr></thead><tbody>`;
- for(const S of rows)h+=`<tr><td class="n">${S.index}${S.hidden?'<br><span class="tag">hidden</span>':''}</td><td class="pic"><div data-thumb="b:${S.index}:240" class="clickable"></div></td><td><div class="muted" style="font-size:12.5px;margin-bottom:6px">${S.layout?esc(S.layout.name)+(m.masters.length>1?' · '+esc(S.layout.master.name):''):''}</div><div class="chips">${bySlide[S.index]?bySlide[S.index].map(f=>`<span class="chip ${f.setting?(f.on?'':'off'):'info'}">${esc(f.text)}</span>`).join(''):'<span class="chip ok">Looks fine</span>'}</div></td></tr>`;
+ for(const S of rows)h+=`<tr><td class="n">${S.index}${S.hidden?'<br><span class="tag">hidden</span>':''}</td><td class="pic"><div data-thumb="b:${S.index}:240" class="clickable"></div></td><td><div class="muted" style="font-size:12.5px;margin-bottom:6px">${S.layout?esc(S.layout.name)+(m.masters.length>1?' · '+esc(S.layout.master.name):''):''}</div><div class="chips" id="ch-${S.index}">${rowChips(bySlide[S.index])}</div></td></tr>`;
  h+=`</tbody></table></div></div>`;
  // masters/layouts
  h+=`<div class="panel"><h2>Slide masters &amp; layouts</h2><p class="muted" style="margin-top:0">Ticked items will be removed${settings.rmLayouts||settings.rmMasters?'':' (removal is switched off in Settings)'}. Untick anything you want to keep.</p><div class="scroll"><table><thead><tr><th>Remove</th><th>Name</th><th>Used by</th></tr></thead><tbody>`;
@@ -819,7 +832,7 @@ function renderAnalysis(){
   for(const L of M.layouts){const rem=settings.rmLayouts&&!L.uses&&!mRem;h+=`<tr><td>${rem?`<input type="checkbox" data-keep="${esc(L.path)}" ${current.keep[L.path]?'':'checked'}>`:''}</td><td style="padding-left:22px">${esc(L.name)}</td><td>${L.uses?`slide${L.uses>1?'s':''} ${compact(L.slides)}`:'<span class="muted">nothing</span>'}</td></tr>`;}
  }
  h+=`</tbody></table></div></div>`;
- h+=`<div class="panel row" style="justify-content:space-between"><span>${onN} item${onN!==1?'s':''} will be fixed with the current settings.</span><button class="btn" id="go">Apply fixes</button></div>`;
+ h+=`<div class="panel row" style="justify-content:space-between"><span id="fixCount">${countText(F)}</span><button class="btn" id="go">Apply fixes</button></div>`;
  $('analysis').innerHTML=h;
  const gs=$('goSet');if(gs)gs.onclick=e=>{e.preventDefault();showTab('settings');};
  $('analysis').querySelectorAll('input[data-keep]').forEach(cb=>cb.onchange=()=>{current.keep[cb.dataset.keep]=!cb.checked;});
@@ -828,14 +841,85 @@ function renderAnalysis(){
  bindMark($('analysis'));mountThumbs($('analysis'));
 }
 function bindMark(root){root.querySelectorAll('.markT').forEach(cb=>cb.onchange=()=>{viewer.mark=cb.checked;document.querySelectorAll('.markT').forEach(x=>x.checked=viewer.mark);mountThumbs($('analysis'));if(!$('result').classList.contains('hidden'))mountThumbs($('result'));});}
+function chipHtml(f){
+ if(!f.setting)return`<span class="chip info" title="Report only">${esc(f.text)}</span>`;
+ const tip=(f.on?'Will be fixed':'Will be left alone')+(f.slide?` on slide ${f.slide}. Click to ${f.on?'ignore':'fix'} here; double-click, right-click or press and hold for all slides.`:`. Click to ${f.on?'ignore':'fix'} everywhere.`);
+ return`<span class="chip act ${f.on?'':'off'}${f.ov?' ovr':''}" data-set="${f.setting}" data-slide="${f.slide||''}" tabindex="0" role="button" aria-pressed="${f.on}" title="${esc(tip)}">${f.on?'✓':'✕'} ${esc(f.text)}</span>`;
+}
+function rowChips(list){return list&&list.length?list.map(chipHtml).join(''):'<span class="chip ok">Looks fine</span>';}
+function sumHtml(F){
+ if(!F.length)return'<div class="chips"><span class="chip ok">Nothing to fix — this deck is tidy</span></div>';
+ const groups={};for(const f of F){const g=groups[f.key]||(groups[f.key]={n:0,on:0,setting:f.setting});g.n++;if(f.on)g.on++;}
+ return`<div class="chips">${Object.entries(groups).map(([k,g])=>{
+  const label=`${KEYLABEL[k]||k} · ${g.n}`+(g.setting&&g.on&&g.on<g.n?` (${g.n-g.on} ignored)`:'');
+  if(!g.setting)return`<span class="chip info" title="Report only">${esc(label)}</span>`;
+  return`<span class="chip act ${g.on?'':'off'}" data-set="${g.setting}" data-slide="" data-all="1" tabindex="0" role="button" title="Click to ${g.on?'ignore':'fix'} on every slide">${g.on?'✓':'✕'} ${esc(label)}</span>`;}).join('')}</div>`;
+}
+function countText(F){const on=F.filter(f=>f.on).length,off=F.filter(f=>f.setting&&!f.on).length;return`${on} item${on!==1?'s':''} will be fixed`+(off?`, ${off} left alone`:'')+'.';}
+function refreshFindings(){
+ const m=current.model;const F=current.F=findings(m,settings,current.refs,current.ov);
+ const by={};for(const f of F)if(f.slide)(by[f.slide]=by[f.slide]||[]).push(f);
+ $('sumChips').innerHTML=sumHtml(F);$('fixCount').textContent=countText(F);
+ document.querySelectorAll('[id^="ch-"]').forEach(el=>{el.innerHTML=rowChips(by[+el.id.slice(3)]);});
+ if(!$('viewer').classList.contains('hidden'))drawInfo();
+ const st=$('staleNote');if(st)st.classList.remove('hidden');
+}
+function defaultOn(slide,set){const o=current.ov[slide];if(!o||!(set in o))return null;const saved=o[set];delete o[set];const f=findings(current.model,settings,current.refs,current.ov).find(x=>x.slide===slide&&x.setting===set);o[set]=saved;return f?f.on:null;}
+function toggleOne(slide,set){
+ const f=current.F.find(x=>x.slide===slide&&x.setting===set);if(!f)return;const v=!f.on;
+ const o=current.ov[slide]=current.ov[slide]||{};o[set]=v;
+ if(defaultOn(slide,set)===v){delete o[set];if(!Object.keys(o).length)delete current.ov[slide];}
+ refreshFindings();
+}
+function setAll(set,v){
+ settings[set]=v;if(set==='snAdd'&&v){/* keep skip rules */}
+ for(const k of Object.keys(current.ov)){delete current.ov[k][set];if(!Object.keys(current.ov[k]).length)delete current.ov[k];}
+ saveSettings();renderSettings();updateCount();
+ if(['rmLayouts','rmMasters','mergeMasters'].includes(set))renderAnalysis();else refreshFindings();
+}
+function resetSlide(slide,set){const o=current.ov[slide];if(o){delete o[set];if(!Object.keys(o).length)delete current.ov[slide];}refreshFindings();}
+const SETLABEL={};for(const g of SETTINGS)for(const it of g.items)SETLABEL[it.key]=it.label;
+function closeMenu(){const m=$('fmenu');if(m)m.remove();}
+function openMenu(chip,x,y){
+ closeMenu();const set=chip.dataset.set,slide=+chip.dataset.slide||null;
+ const f=slide?current.F.find(q=>q.slide===slide&&q.setting===set):null;
+ const n=current.F.filter(q=>q.setting===set).length;
+ const menu=document.createElement('div');menu.id='fmenu';menu.setAttribute('role','menu');
+ const items=[];
+ if(slide&&f)items.push([f.on?`Ignore on slide ${slide}`:`Fix on slide ${slide}`,()=>toggleOne(slide,set)]);
+ items.push([`Fix on all slides (${n})`,()=>setAll(set,true)],[`Ignore on all slides (${n})`,()=>setAll(set,false)]);
+ if(slide&&f&&f.ov)items.push([`Reset slide ${slide} to the default`,()=>resetSlide(slide,set)]);
+ menu.innerHTML=`<div class="mh">${esc(SETLABEL[set]||set)}</div>`+items.map((it,i)=>`<button role="menuitem" data-i="${i}">${esc(it[0])}</button>`).join('');
+ menu.querySelectorAll('button').forEach(b=>b.onclick=e=>{e.stopPropagation();closeMenu();items[+b.dataset.i][1]();});
+ document.body.appendChild(menu);
+ const r=menu.getBoundingClientRect();menu.style.left=Math.max(8,Math.min(x,innerWidth-r.width-8))+'px';menu.style.top=Math.max(8,Math.min(y+6,innerHeight-r.height-8))+'px';
+ menu.querySelector('button').focus();
+}
+{
+ let pressT=null,longFired=false,clickT=null,sx=0,sy=0;
+ document.addEventListener('pointerdown',e=>{if(!e.target.closest('#fmenu'))closeMenu();const c=e.target.closest('.chip.act');if(!c||e.button!==0||c.dataset.all)return;longFired=false;sx=e.clientX;sy=e.clientY;clearTimeout(pressT);pressT=setTimeout(()=>{longFired=true;openMenu(c,sx,sy);},550);});
+ document.addEventListener('pointermove',e=>{if(pressT&&Math.hypot(e.clientX-sx,e.clientY-sy)>8){clearTimeout(pressT);pressT=null;}});
+ ['pointerup','pointercancel'].forEach(t=>document.addEventListener(t,()=>{clearTimeout(pressT);pressT=null;}));
+ document.addEventListener('click',e=>{const c=e.target.closest('.chip.act');if(!c)return;e.preventDefault();if(longFired){longFired=false;return;}
+  if(c.dataset.all){const on=!c.classList.contains('off');setAll(c.dataset.set,!on);return;}
+  clearTimeout(clickT);const sl=+c.dataset.slide,st=c.dataset.set;clickT=setTimeout(()=>toggleOne(sl,st),240);});
+ document.addEventListener('dblclick',e=>{const c=e.target.closest('.chip.act');if(!c||c.dataset.all)return;e.preventDefault();clearTimeout(clickT);openMenu(c,e.clientX,e.clientY);});
+ document.addEventListener('contextmenu',e=>{const c=e.target.closest('.chip.act');if(!c)return;e.preventDefault();clearTimeout(pressT);clearTimeout(clickT);if($('fmenu'))return;openMenu(c,e.clientX,e.clientY);});
+ document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&$('fmenu')){closeMenu();e.stopImmediatePropagation();return;}
+  const c=document.activeElement&&document.activeElement.closest&&document.activeElement.closest('.chip.act');if(!c)return;
+  if(e.key==='Enter'||e.key===' '){e.preventDefault();if(c.dataset.all)setAll(c.dataset.set,c.classList.contains('off'));else toggleOne(+c.dataset.slide,c.dataset.set);}
+  else if(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10')){e.preventDefault();const r=c.getBoundingClientRect();openMenu(c,r.left,r.bottom);}
+ },true);
+}
 function compact(a){const o=[];for(let i=0;i<a.length;){let j=i;while(j+1<a.length&&a[j+1]===a[j]+1)j++;o.push(j>i?`${a[i]}–${a[j]}`:`${a[i]}`);i=j+1;}return o.join(', ');}
 
 async function runFix(){
  const btn=$('go');btn.disabled=true;btn.textContent='Working…';
  try{
-  const r=await fixDeck(current.data,settings,current.keep);
+  const r=await fixDeck(current.data,settings,current.keep,current.ov);
   // verify
-  const pkg2=await openPkg(await r.out.arrayBuffer());const m2=analyze(pkg2);const F2=findings(m2,settings,r.refs).filter(f=>f.on);
+  const pkg2=await openPkg(await r.out.arrayBuffer());const m2=analyze(pkg2);const F2=findings(m2,settings,r.refs,current.ov).filter(f=>f.on);
   current.after={pkg:pkg2,model:m2,render:new Render(pkg2,m2)};current.log=r.log;
   const ext=/\.pptm$/i.test(current.name)?'.pptm':'.pptx';const nameFor=()=>settings.keepName?current.name:current.name.replace(/(\.pptx|\.pptm)$/i,'')+'_tidy'+ext;let name=nameFor();
   const url=URL.createObjectURL(r.out);
@@ -843,7 +927,7 @@ async function runFix(){
   const slideScopes=Object.keys(groups).filter(k=>k.startsWith('Slide ')&&k!=='Slide masters').length;
   let h=`<div class="panel"><h2>Done</h2>
   <div class="stats"><div class="stat"><b>${r.log.length}</b><span>changes made</span></div><div class="stat"><b>${slideScopes}</b><span>slides touched</span></div><div class="stat"><b>${r.removed.layouts}</b><span>layouts removed</span></div><div class="stat"><b>${r.removed.masters}</b><span>masters removed</span></div><div class="stat"><b>${fmtSize(r.out.size)}</b><span>new size (was ${fmtSize(current.size)})</span></div></div>
-  <div class="banner ${F2.length?'warn':''}" style="margin-top:14px">${F2.length?`<b>Re-check of the fixed file:</b> ${F2.length} item${F2.length>1?'s':''} could not be fixed automatically — ${F2.slice(0,6).map(f=>(f.slide?'slide '+f.slide+': ':'')+esc(f.text)).join('; ')}${F2.length>6?'…':''}`:'<b>Re-check of the fixed file:</b> no remaining issues for the fixes you switched on.'}</div>
+  <div id="staleNote" class="banner warn hidden" style="margin-top:14px">You've changed some choices since this file was made — press <b>Apply fixes</b> again to rebuild it.</div><div class="banner ${F2.length?'warn':''}" style="margin-top:14px">${F2.length?`<b>Re-check of the fixed file:</b> ${F2.length} item${F2.length>1?'s':''} could not be fixed automatically — ${F2.slice(0,6).map(f=>(f.slide?'slide '+f.slide+': ':'')+esc(f.text)).join('; ')}${F2.length>6?'…':''}`:'<b>Re-check of the fixed file:</b> no remaining issues for the fixes you switched on.'}</div>
   <div class="row"><button class="btn" id="dl">Download ${esc(name)}</button><label style="font-size:14px"><input type="checkbox" id="keepName" ${settings.keepName?'checked':''}> Keep original file name</label><span class="muted" style="font-size:13px" id="dlNote">Open it in PowerPoint and flip through once — automatic fixes can't judge intent.</span></div></div>`;
   const changed=[...new Set(r.log.map(e=>(e.scope.match(/^Slide (\d+)$/)||[])[1]).filter(Boolean).map(Number))].sort((a,b)=>a-b);
   if(changed.length){
